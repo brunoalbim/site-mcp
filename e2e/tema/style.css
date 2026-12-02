@@ -1,0 +1,11 @@
+/*
+Theme Name: MCP Teste
+Theme Slug: mcp-teste
+Description: Tema mínimo para testar o servidor MCP da skill desenvolvimento-sites-wordpress. Não usar em produção.
+Author: Teste
+Version: 1.0.0
+Requires at least: 6.9
+Requires PHP: 7.4
+Text Domain: mcp-teste
+*/
+body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }

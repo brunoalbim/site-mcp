@@ -1,0 +1,493 @@
+<?php
+/**
+ * Página Configurações › Integração com IA (MCP).
+ *
+ * Status do servidor, interruptor geral, painel de ferramentas (tools e tipos
+ * de conteúdo), guias de conexão para qualquer cliente MCP (Codex, Claude,
+ * Cursor, Gemini CLI, conectores web) e registro das alterações. Nenhuma
+ * credencial é gravada pelo módulo: cada cliente usa uma senha de aplicativo
+ * do WordPress criada pelo próprio usuário.
+ *
+ * @package SiteMcp
+ */
+
+namespace SiteMcp;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Painel administrativo do servidor MCP.
+ */
+final class Panel {
+
+	public static function boot(): void {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'notice' ) );
+		add_action( 'admin_post_' . self::action( 'ativar' ), array( __CLASS__, 'handle_toggle' ) );
+		add_action( 'admin_post_' . self::action( 'ferramentas' ), array( __CLASS__, 'handle_tools' ) );
+		add_action( 'admin_post_' . self::action( 'oauth' ), array( __CLASS__, 'handle_oauth' ) );
+		add_action( 'admin_post_' . self::action( 'revogar' ), array( __CLASS__, 'handle_revoke' ) );
+		add_action( 'show_user_profile', array( __CLASS__, 'render_profile' ) );
+		add_action( 'personal_options_update', array( __CLASS__, 'handle_profile' ) );
+	}
+
+	private static function action( string $name ): string {
+		return Config::get()->key( $name );
+	}
+
+	public static function menu(): void {
+		add_options_page(
+			__( 'Integração com IA (MCP)', 'site-mcp' ),
+			__( 'Integração com IA (MCP)', 'site-mcp' ),
+			'manage_options',
+			Config::get()->page_slug(),
+			array( __CLASS__, 'render' )
+		);
+	}
+
+	/** Aviso quando o servidor está ligado e falta requisito. */
+	public static function notice(): void {
+		$config = Config::get();
+		if ( ! current_user_can( 'manage_options' ) || ! $config->is_active() ) {
+			return;
+		}
+		$problems = array();
+		if ( ! $config->abilities_supported() ) {
+			/* translators: %s: versão mínima. */
+			$problems[] = sprintf( __( 'o WordPress precisa estar na versão %s ou superior', 'site-mcp' ), Config::MIN_WP );
+		}
+		if ( ! $config->adapter_available() ) {
+			$problems[] = __( 'o plugin MCP Adapter precisa estar instalado e ativo', 'site-mcp' );
+		}
+		if ( ! $problems ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+			/* translators: %s: lista de requisitos. */
+			esc_html( sprintf( __( 'Integração com IA (MCP): o servidor está ligado, mas %s.', 'site-mcp' ), implode( '; ', $problems ) ) ),
+			esc_url( $config->page_url() ),
+			esc_html__( 'Ver detalhes', 'site-mcp' )
+		);
+	}
+
+	public static function handle_toggle(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'ativar' ) );
+		$on = ! empty( $_POST['ativo'] );
+		update_option( Config::get()->key( 'ativo' ), $on, false );
+		Control::log( $on ? 'Servidor MCP ligado' : 'Servidor MCP desligado' );
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
+		exit;
+	}
+
+	public static function handle_tools(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'ferramentas' ) );
+		$checked_tools = isset( $_POST['tools'] ) ? array_map( 'sanitize_text_field', array_keys( (array) wp_unslash( $_POST['tools'] ) ) ) : array();
+		$checked_types = isset( $_POST['post_types'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['post_types'] ) ) ) : array();
+
+		$tools = array();
+		foreach ( Catalog::all() as $name => $item ) {
+			if ( ( 'admin' === $item['group'] && ! $item['readonly'] ) || 'ausente' === $item['source'] ) {
+				continue; // Campos bloqueados no formulário não mudam de estado.
+			}
+			$tools[ $name ] = in_array( $name, $checked_tools, true );
+		}
+		$types = array();
+		foreach ( Content::available() as $post_type ) {
+			$types[ $post_type ] = in_array( $post_type, $checked_types, true );
+		}
+		Control::save( $tools, $types );
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
+		exit;
+	}
+
+	public static function handle_oauth(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'oauth' ) );
+		$hosts = isset( $_POST['hosts'] ) ? preg_split( '/[\s,]+/', sanitize_textarea_field( wp_unslash( $_POST['hosts'] ) ) ) : array();
+		OAuth::save_settings( ! empty( $_POST['enabled'] ), (array) $hosts );
+		Control::log( ! empty( $_POST['enabled'] ) ? 'Login OAuth ligado; domínios: ' . implode( ', ', OAuth::settings()['hosts'] ) : 'Login OAuth desligado' );
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
+		exit;
+	}
+
+	public static function handle_revoke(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'revogar' ) );
+		$id     = isset( $_POST['grant'] ) ? sanitize_key( wp_unslash( $_POST['grant'] ) ) : '';
+		$grants = OAuth::grants();
+		foreach ( $grants as $grant_id => $grant ) {
+			if ( 'todas' === $id || $grant_id === $id ) {
+				OAuth::revoke_grant( $grant_id );
+				Control::log( sprintf( 'Conexão revogada: %s (%s)', $grant['client_name'], (string) get_the_author_meta( 'user_login', (int) $grant['user_id'] ) ) );
+			}
+		}
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
+		exit;
+	}
+
+	/** Perfil: cada usuário vê e revoga as próprias conexões de IA. */
+	public static function render_profile( $user ): void {
+		if ( ! OAuth::is_enabled() || ! user_can( $user, 'edit_posts' ) ) {
+			return;
+		}
+		$mine = array_filter(
+			OAuth::grants(),
+			static function ( $grant ) use ( $user ) {
+				return (int) $grant['user_id'] === (int) $user->ID;
+			}
+		);
+		echo '<h2>' . esc_html__( 'Conexões com assistentes de IA', 'site-mcp' ) . '</h2>';
+		if ( ! $mine ) {
+			echo '<p>' . esc_html__( 'Nenhum assistente de IA conectado com seu usuário.', 'site-mcp' ) . '</p>';
+			return;
+		}
+		echo '<table class="form-table" role="presentation"><tbody>';
+		foreach ( $mine as $id => $grant ) {
+			printf(
+				'<tr><th scope="row">%s</th><td>%s<br><label><input type="checkbox" name="site_mcp_revogar[]" value="%s"> %s</label></td></tr>',
+				esc_html( $grant['client_name'] ),
+				/* translators: 1: domínio, 2: data. */
+				esc_html( sprintf( __( 'Retorno: %1$s · último uso: %2$s', 'site-mcp' ), $grant['redirect'], wp_date( 'd/m/Y H:i', (int) $grant['last_used'] ) ) ),
+				esc_attr( $id ),
+				esc_html__( 'Revogar ao salvar o perfil', 'site-mcp' )
+			);
+		}
+		echo '</tbody></table>';
+	}
+
+	public static function handle_profile( int $user_id ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- o formulário do perfil já confere o nonce update-user_{id}.
+		$ids = isset( $_POST['site_mcp_revogar'] ) ? array_map( 'sanitize_key', (array) wp_unslash( $_POST['site_mcp_revogar'] ) ) : array();
+		if ( ! $ids || get_current_user_id() !== $user_id ) {
+			return;
+		}
+		foreach ( OAuth::grants() as $id => $grant ) {
+			if ( in_array( $id, $ids, true ) && (int) $grant['user_id'] === $user_id ) {
+				OAuth::revoke_grant( $id );
+			}
+		}
+	}
+
+	public static function render(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$config = Config::get();
+		echo '<div class="wrap site-mcp">';
+		echo '<h1>' . esc_html__( 'Integração com IA (MCP)', 'site-mcp' ) . '</h1>';
+		echo '<p>' . esc_html__( 'Este site oferece um servidor MCP (Model Context Protocol), o padrão aberto que assistentes de IA usam para acessar ferramentas. O mesmo servidor atende Codex, Claude, Cursor, Gemini CLI e outros clientes compatíveis. Cada ferramenta respeita as permissões do usuário do WordPress usado na conexão.', 'site-mcp' ) . '</p>';
+		if ( isset( $_GET['atualizado'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Alterações salvas.', 'site-mcp' ) . '</p></div>';
+		}
+		self::render_status();
+		self::render_tools();
+		self::render_oauth();
+		self::render_guides();
+		self::render_log();
+		echo '</div>';
+	}
+
+	private static function row( string $label, bool $ok, string $detail ): void {
+		printf(
+			'<tr><th scope="row">%s</th><td><span class="dashicons %s" aria-hidden="true"></span> %s</td></tr>',
+			esc_html( $label ),
+			$ok ? 'dashicons-yes-alt' : 'dashicons-warning',
+			wp_kses_post( $detail )
+		);
+	}
+
+	private static function render_status(): void {
+		$config = Config::get();
+		echo '<h2>' . esc_html__( 'Status', 'site-mcp' ) . '</h2><table class="form-table" role="presentation"><tbody>';
+		self::row(
+			__( 'WordPress', 'site-mcp' ),
+			$config->abilities_supported(),
+			/* translators: 1: versão atual, 2: versão mínima. */
+			esc_html( sprintf( __( 'Versão %1$s (mínimo %2$s, com a Abilities API).', 'site-mcp' ), get_bloginfo( 'version' ), Config::MIN_WP ) )
+		);
+		self::row(
+			__( 'Plugin MCP Adapter', 'site-mcp' ),
+			$config->adapter_available(),
+			$config->adapter_available()
+				? esc_html__( 'Ativo.', 'site-mcp' )
+				: sprintf(
+					/* translators: %s: link do plugin. */
+					__( 'Não encontrado. Instale e ative o plugin oficial %s.', 'site-mcp' ),
+					'<a href="https://wordpress.org/plugins/mcp-adapter/" target="_blank" rel="noopener">MCP Adapter</a>'
+				)
+		);
+		self::row(
+			__( 'HTTPS', 'site-mcp' ),
+			is_ssl() || 0 === strpos( home_url(), 'https://' ),
+			esc_html__( 'Obrigatório em produção: a senha de aplicativo trafega no cabeçalho de cada requisição.', 'site-mcp' )
+		);
+		self::row(
+			__( 'Links permanentes', 'site-mcp' ),
+			OAuth::permalinks_ok(),
+			OAuth::permalinks_ok()
+				? esc_html__( 'Amigáveis: o endpoint não depende de ?rest_route=.', 'site-mcp' )
+				: sprintf(
+					/* translators: %s: link das configurações. */
+					__( 'Use links permanentes amigáveis em %s; com links simples os conectores web não encontram o servidor.', 'site-mcp' ),
+					'<a href="' . esc_url( admin_url( 'options-permalink.php' ) ) . '">' . esc_html__( 'Configurações › Links permanentes', 'site-mcp' ) . '</a>'
+				)
+		);
+		self::row(
+			__( 'Login OAuth', 'site-mcp' ),
+			OAuth::is_enabled() && OAuth::transport_ok(),
+			OAuth::is_enabled()
+				? esc_html__( 'Ligado: claude.ai, ChatGPT, Claude Code e Codex conectam com o login do WordPress.', 'site-mcp' ) . ( OAuth::transport_ok() ? '' : ' ' . esc_html__( 'O site precisa de HTTPS.', 'site-mcp' ) )
+				: esc_html__( 'Desligado (ou servidor desligado).', 'site-mcp' )
+		);
+		self::row(
+			__( 'Senhas de aplicativo', 'site-mcp' ),
+			function_exists( 'wp_is_application_passwords_available' ) && wp_is_application_passwords_available(),
+			esc_html__( 'Necessárias para conectar clientes de terminal e desktop (Usuários › Perfil › Senhas de aplicativo).', 'site-mcp' )
+		);
+		self::row(
+			__( 'Endpoint', 'site-mcp' ),
+			$config->is_active(),
+			'<code>' . esc_html( $config->endpoint_url() ) . '</code>'
+		);
+		if ( '' !== Server::$error ) {
+			self::row( __( 'Erro do servidor', 'site-mcp' ), false, esc_html( Server::$error ) );
+		}
+		echo '</tbody></table>';
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( 'ativar' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'ativar' ) ) . '">';
+		if ( $config->is_active() ) {
+			echo '<p><strong>' . esc_html__( 'Servidor MCP ligado.', 'site-mcp' ) . '</strong> ';
+			submit_button( __( 'Desligar servidor MCP', 'site-mcp' ), 'secondary', 'submit', false );
+		} else {
+			echo '<input type="hidden" name="ativo" value="1">';
+			echo '<p><strong>' . esc_html__( 'Servidor MCP desligado.', 'site-mcp' ) . '</strong> ';
+			submit_button( __( 'Ligar servidor MCP', 'site-mcp' ), 'primary', 'submit', false );
+		}
+		echo '</p></form>';
+	}
+
+	private static function render_tools(): void {
+		$config = Config::get();
+		echo '<h2>' . esc_html__( 'Ferramentas', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Escolha o que os assistentes de IA podem usar. Ferramentas desligadas somem da lista do servidor e são recusadas se chamadas diretamente. Usuários, plugins e tema têm apenas ferramentas de leitura. Ferramentas que excluem dados começam desligadas.', 'site-mcp' ) . '</p>';
+		if ( ! $config->abilities_supported() ) {
+			echo '<p>' . esc_html__( 'Disponível a partir do WordPress 6.9.', 'site-mcp' ) . '</p>';
+			return;
+		}
+
+		$items   = Catalog::all();
+		$grouped = array();
+		foreach ( $items as $name => $item ) {
+			$grouped[ $item['group'] ][ $name ] = $item;
+		}
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( 'ferramentas' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'ferramentas' ) ) . '">';
+
+		foreach ( Catalog::groups() as $group => $label ) {
+			if ( empty( $grouped[ $group ] ) ) {
+				continue;
+			}
+			echo '<h3>' . esc_html( $label ) . '</h3>';
+			echo '<table class="widefat striped"><thead><tr><th style="width:3em">' . esc_html__( 'Ativa', 'site-mcp' ) . '</th><th>' . esc_html__( 'Ferramenta', 'site-mcp' ) . '</th><th>' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Descrição', 'site-mcp' ) . '</th></tr></thead><tbody>';
+			foreach ( $grouped[ $group ] as $name => $item ) {
+				$locked  = 'admin' === $group && ! $item['readonly'];
+				$enabled = ! $locked && Control::is_enabled( $name, $item['destructive'] );
+				$kind    = $item['readonly'] ? __( 'Leitura', 'site-mcp' ) : ( $item['destructive'] ? __( 'Exclui dados', 'site-mcp' ) : __( 'Altera dados', 'site-mcp' ) );
+				$id      = 'mcp-tool-' . md5( $name );
+				printf(
+					'<tr><td><input type="checkbox" id="%1$s" name="tools[%2$s]" value="1" %3$s %4$s></td><td><label for="%1$s"><strong>%5$s</strong></label><br><code>%2$s</code>%6$s</td><td>%7$s</td><td>%8$s</td></tr>',
+					esc_attr( $id ),
+					esc_attr( $name ),
+					checked( $enabled, true, false ),
+					disabled( $locked || 'ausente' === $item['source'], true, false ),
+					esc_html( $item['label'] ),
+					'ausente' === $item['source'] ? ' <em>' . esc_html__( '(não registrada neste site)', 'site-mcp' ) . '</em>' : '',
+					esc_html( $kind ),
+					esc_html( $item['description'] )
+				);
+			}
+			echo '</tbody></table>';
+		}
+
+		echo '<h3>' . esc_html__( 'Tipos de conteúdo', 'site-mcp' ) . '</h3>';
+		echo '<p>' . esc_html__( 'Posts, páginas e CPTs que as ferramentas de conteúdo podem ler e editar. Independe da exposição na REST API.', 'site-mcp' ) . '</p><fieldset>';
+		foreach ( Content::available() as $post_type ) {
+			$object = get_post_type_object( $post_type );
+			printf(
+				'<label style="display:block;margin:.25em 0"><input type="checkbox" name="post_types[%1$s]" value="1" %2$s> %3$s <code>%1$s</code></label>',
+				esc_attr( $post_type ),
+				checked( Control::post_type_enabled( $post_type ), true, false ),
+				esc_html( $object ? $object->label : $post_type )
+			);
+		}
+		echo '</fieldset>';
+		submit_button( __( 'Salvar ferramentas', 'site-mcp' ) );
+		echo '</form>';
+	}
+
+	private static function guide( string $title, string $html, bool $open = false ): void {
+		printf( '<details%s style="margin:1em 0"><summary><strong>%s</strong></summary><div style="padding:.5em 1em">%s</div></details>', $open ? ' open' : '', esc_html( $title ), $html ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $html montado com escape.
+	}
+
+	private static function code( string $text ): string {
+		return '<pre style="white-space:pre-wrap;background:#f6f7f7;padding:1em;overflow:auto"><code>' . esc_html( $text ) . '</code></pre>';
+	}
+
+	private static function render_oauth(): void {
+		$settings = OAuth::settings();
+		echo '<h2>' . esc_html__( 'Login OAuth e conexões', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Com o login OAuth, quem conecta um assistente de IA entra com a própria conta do WordPress e aprova o acesso. O assistente recebe um token com as permissões desse usuário; nenhuma senha é copiada. Os domínios abaixo são os únicos para onde o site devolve o login (localhost é sempre aceito, para Claude Code e Codex).', 'site-mcp' ) . '</p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( 'oauth' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'oauth' ) ) . '">';
+		echo '<table class="form-table" role="presentation"><tbody>';
+		printf(
+			'<tr><th scope="row">%s</th><td><label><input type="checkbox" name="enabled" value="1" %s> %s</label></td></tr>',
+			esc_html__( 'Login OAuth', 'site-mcp' ),
+			checked( $settings['enabled'], true, false ),
+			esc_html__( 'Permitir conexão por login (claude.ai, ChatGPT, Claude Code, Codex)', 'site-mcp' )
+		);
+		printf(
+			'<tr><th scope="row"><label for="mcp-hosts">%s</label></th><td><textarea id="mcp-hosts" name="hosts" rows="4" class="large-text code">%s</textarea><p class="description">%s</p></td></tr>',
+			esc_html__( 'Domínios de retorno permitidos', 'site-mcp' ),
+			esc_textarea( implode( "\n", $settings['hosts'] ) ),
+			esc_html__( 'Um por linha; *.dominio.com aceita subdomínios. Padrão: claude.ai, claude.com, chatgpt.com, chat.openai.com.', 'site-mcp' )
+		);
+		echo '</tbody></table>';
+		submit_button( __( 'Salvar login OAuth', 'site-mcp' ) );
+		echo '</form>';
+
+		$grants = OAuth::grants();
+		echo '<h3>' . esc_html__( 'Conexões autorizadas', 'site-mcp' ) . '</h3>';
+		if ( ! $grants ) {
+			echo '<p>' . esc_html__( 'Nenhuma conexão ativa.', 'site-mcp' ) . '</p>';
+			return;
+		}
+		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Usuário', 'site-mcp' ) . '</th><th>' . esc_html__( 'Aplicativo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Retorno', 'site-mcp' ) . '</th><th>' . esc_html__( 'Autorizada em', 'site-mcp' ) . '</th><th>' . esc_html__( 'Último uso', 'site-mcp' ) . '</th><th></th></tr></thead><tbody>';
+		foreach ( $grants as $id => $grant ) {
+			echo '<tr>';
+			printf(
+				'<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>',
+				esc_html( (string) get_the_author_meta( 'user_login', (int) $grant['user_id'] ) ),
+				esc_html( $grant['client_name'] ),
+				esc_html( $grant['redirect'] ),
+				esc_html( wp_date( 'd/m/Y H:i', (int) $grant['created'] ) ),
+				esc_html( wp_date( 'd/m/Y H:i', (int) $grant['last_used'] ) )
+			);
+			echo '<td><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			wp_nonce_field( self::action( 'revogar' ) );
+			echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'revogar' ) ) . '"><input type="hidden" name="grant" value="' . esc_attr( $id ) . '">';
+			submit_button( __( 'Revogar', 'site-mcp' ), 'small', 'submit', false );
+			echo '</form></td></tr>';
+		}
+		echo '</tbody></table>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:8px">';
+		wp_nonce_field( self::action( 'revogar' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'revogar' ) ) . '"><input type="hidden" name="grant" value="todas">';
+		submit_button( __( 'Revogar todas as conexões', 'site-mcp' ), 'secondary', 'submit', false );
+		echo '</form>';
+	}
+
+	private static function render_guides(): void {
+		$config   = Config::get();
+		$endpoint = $config->endpoint_url();
+		$name     = $config->ns();
+		$env      = 'SITE_MCP_AUTH';
+		$oauth    = OAuth::is_enabled();
+
+		echo '<h2>' . esc_html__( 'Como conectar um assistente de IA', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'URL do servidor MCP, igual para todos os clientes:', 'site-mcp' ) . '</p>' . self::code( $endpoint ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- code() escapa.
+		echo '<p>' . esc_html__( 'Quem conecta precisa de um usuário do WordPress que edite conteúdo (Editor ou superior; Gerente de loja com WooCommerce). Use Administrador apenas para Configurações globais e ferramentas de administração.', 'site-mcp' ) . '</p>';
+
+		self::guide(
+			__( '1. claude.ai (web, desktop e celular)', 'site-mcp' ),
+			'<ol>'
+			. '<li>' . esc_html__( 'No Claude, abra Configurações › Conectores e clique em Adicionar conector personalizado.', 'site-mcp' ) . '</li>'
+			. '<li>' . esc_html__( 'Dê um nome (ex.: o nome do site) e cole a URL do servidor MCP acima. Deixe as configurações avançadas (Client ID e Secret) em branco.', 'site-mcp' ) . '</li>'
+			. '<li>' . esc_html__( 'Clique em Conectar. Abre a tela de login deste site: entre com seu usuário e clique em Permitir acesso.', 'site-mcp' ) . '</li>'
+			. '<li>' . esc_html__( 'De volta ao Claude, ative o conector na conversa. Em planos Team e Enterprise, um proprietário da organização adiciona o conector e cada pessoa faz o próprio login.', 'site-mcp' ) . '</li>'
+			. '</ol>'
+			. ( $oauth ? '' : '<p><strong>' . esc_html__( 'Ligue o login OAuth acima para usar o claude.ai.', 'site-mcp' ) . '</strong></p>' ),
+			true
+		);
+
+		self::guide(
+			__( '2. ChatGPT (conectores)', 'site-mcp' ),
+			'<p>' . esc_html__( 'Em Configurações › Conectores (modo desenvolvedor), crie um conector com a URL do servidor MCP e autenticação OAuth. O login e a aprovação são iguais aos do claude.ai.', 'site-mcp' ) . '</p>'
+		);
+
+		self::guide(
+			__( '3. Claude Code', 'site-mcp' ),
+			self::code( "claude mcp add --transport http {$name} {$endpoint}" )
+			. '<p>' . esc_html__( 'Depois, no Claude Code, rode /mcp, escolha o servidor e faça o login no navegador.', 'site-mcp' ) . '</p>'
+		);
+
+		self::guide(
+			__( '4. Codex (CLI e extensão da IDE)', 'site-mcp' ),
+			'<p>' . esc_html__( 'Em ~/.codex/config.toml (ou .codex/config.toml do projeto):', 'site-mcp' ) . '</p>'
+			. self::code( "[mcp_servers.{$name}]\nurl = \"{$endpoint}\"" )
+			. '<p>' . esc_html__( 'Depois faça o login no navegador e confira:', 'site-mcp' ) . '</p>'
+			. self::code( "codex mcp login {$name}\ncodex mcp list" )
+		);
+
+		self::guide(
+			__( '5. Sem login no navegador: senha de aplicativo', 'site-mcp' ),
+			'<p>' . esc_html__( 'Para clientes sem OAuth, automações ou servidores: crie um usuário dedicado e, no perfil dele, uma senha de aplicativo por cliente (Usuários › Perfil › Senhas de aplicativo). Copie a senha na hora; nunca a grave em arquivos do tema ou do repositório.', 'site-mcp' ) . '</p>'
+			. '<p>' . esc_html__( 'Cabeçalho para qualquer cliente MCP por HTTP:', 'site-mcp' ) . '</p>'
+			. self::code( "Authorization: Basic <base64 de usuario:senha-de-aplicativo>\n\nprintf 'usuario:xxxx xxxx xxxx xxxx xxxx xxxx' | base64" )
+			. '<p>' . esc_html__( 'Codex com variável de ambiente (fora do arquivo de configuração):', 'site-mcp' ) . '</p>'
+			. self::code( "[mcp_servers.{$name}]\nurl = \"{$endpoint}\"\nenv_http_headers = { \"Authorization\" = \"{$env}\" }" )
+			. '<p>' . esc_html__( 'Claude Desktop, Cursor, Gemini CLI e outros pelo JSON mcpServers:', 'site-mcp' ) . '</p>'
+			. self::code(
+				wp_json_encode(
+					array(
+						'mcpServers' => array(
+							$name => array(
+								'command' => 'npx',
+								'args'    => array( '-y', '@automattic/mcp-wordpress-remote@latest' ),
+								'env'     => array(
+									'WP_API_URL'      => $endpoint,
+									'WP_API_USERNAME' => 'usuario',
+									'WP_API_PASSWORD' => 'senha-de-aplicativo',
+								),
+							),
+						),
+					),
+					JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+				)
+			)
+		);
+	}
+
+	private static function render_log(): void {
+		$log = Control::get_log();
+		if ( ! $log ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Registro de alterações', 'site-mcp' ) . '</h2><table class="widefat striped"><tbody>';
+		foreach ( $log as $entry ) {
+			printf(
+				'<tr><td>%s</td><td>%s</td><td>%s</td></tr>',
+				esc_html( wp_date( 'd/m/Y H:i', (int) $entry['time'] ) ),
+				esc_html( (string) $entry['user'] ),
+				esc_html( (string) $entry['summary'] )
+			);
+		}
+		echo '</tbody></table>';
+	}
+}

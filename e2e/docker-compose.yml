@@ -1,0 +1,64 @@
+# Ambiente de teste ponta a ponta do Site MCP.
+#
+# WordPress + MariaDB com os plugins MCP Adapter e Site MCP (código deste
+# repositório) e o tema mínimo "mcp-teste", que registra uma ferramenta própria
+# do site em inc/mcp-site/. Feito para o build pack Docker Compose do Coolify
+# (base_directory "/", docker_compose_location "/e2e/docker-compose.yml"): as
+# variáveis SERVICE_* são geradas pelo Coolify e nenhuma senha fica no
+# repositório. Os caminhos de build são relativos à raiz do repositório.
+# Localmente, a partir da raiz:
+#   docker compose --project-directory . -f e2e/docker-compose.yml up --build
+# com as variáveis SERVICE_* definidas num .env.
+services:
+  wordpress:
+    build:
+      context: .
+      dockerfile: tests/e2e-mcp/Dockerfile
+    environment:
+      - SERVICE_FQDN_WORDPRESS_80
+      - WORDPRESS_DB_HOST=mariadb
+      - WORDPRESS_DB_NAME=wordpress
+      - WORDPRESS_DB_USER=${SERVICE_USER_WORDPRESS}
+      - WORDPRESS_DB_PASSWORD=${SERVICE_PASSWORD_WORDPRESS}
+      - WORDPRESS_AUTH_KEY=${SERVICE_PASSWORD_64_AUTHKEY}
+      - WORDPRESS_SECURE_AUTH_KEY=${SERVICE_PASSWORD_64_SECUREAUTHKEY}
+      - WORDPRESS_LOGGED_IN_KEY=${SERVICE_PASSWORD_64_LOGGEDINKEY}
+      - WORDPRESS_NONCE_KEY=${SERVICE_PASSWORD_64_NONCEKEY}
+      - WORDPRESS_AUTH_SALT=${SERVICE_PASSWORD_64_AUTHSALT}
+      - WORDPRESS_SECURE_AUTH_SALT=${SERVICE_PASSWORD_64_SECUREAUTHSALT}
+      - WORDPRESS_LOGGED_IN_SALT=${SERVICE_PASSWORD_64_LOGGEDINSALT}
+      - WORDPRESS_NONCE_SALT=${SERVICE_PASSWORD_64_NONCESALT}
+      - WP_ADMIN_USER=admin
+      - WP_ADMIN_PASSWORD=${SERVICE_PASSWORD_WPADMIN}
+      - WP_ADMIN_EMAIL=admin@example.com
+      - WP_EDITOR_PASSWORD=${SERVICE_PASSWORD_WPEDITOR}
+      - WP_SITE_TITLE=Teste MCP
+    volumes:
+      - wp-uploads:/var/www/html/wp-content/uploads
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/wp-includes/images/blank.gif"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      - MARIADB_ROOT_PASSWORD=${SERVICE_PASSWORD_ROOT}
+      - MARIADB_DATABASE=wordpress
+      - MARIADB_USER=${SERVICE_USER_WORDPRESS}
+      - MARIADB_PASSWORD=${SERVICE_PASSWORD_WORDPRESS}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  wp-uploads:
+  mariadb-data:

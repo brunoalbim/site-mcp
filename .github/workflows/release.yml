@@ -1,0 +1,57 @@
+# Cria o release vX.Y.Z com site-mcp.zip quando a Version do cabeçalho é nova.
+# Os sites atualizam pelo fluxo nativo do WordPress (Update URI + includes/atualizador.php).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site-mcp.php'
+      - 'uninstall.php'
+      - 'readme.txt'
+      - 'includes/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ler versão
+        id: versao
+        run: |
+          versao="$(grep -m1 -E '^\s*\*\s*Version:' site-mcp.php | sed -E 's/.*Version:\s*//; s/\s+$//')"
+          echo "$versao" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version inválida: $versao"; exit 1; }
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+
+      - name: Testes
+        run: |
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+          php tests/oauth_util_test.php
+          php tests/oauth_flow_test.php
+
+      - name: Montar ZIP
+        run: |
+          mkdir -p build/site-mcp
+          cp -R site-mcp.php uninstall.php readme.txt includes build/site-mcp/
+          (cd build && zip -r -X ../site-mcp.zip site-mcp)
+          unzip -Z1 site-mcp.zip
+
+      - name: Criar release (se a versão for nova)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.versao.outputs.versao }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG já existe; nada a fazer."
+          else
+            gh release create "$TAG" site-mcp.zip --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
