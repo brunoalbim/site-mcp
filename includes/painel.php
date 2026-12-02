@@ -288,6 +288,17 @@ final class Panel {
 			return;
 		}
 
+		if ( ! Options::is_registered() ) {
+			printf(
+				'<div class="notice notice-info inline"><p><strong>%1$s</strong> %2$s</p><pre style="white-space:pre-wrap">%3$s</pre><p><a href="%4$s" target="_blank" rel="noopener">%5$s</a></p></div>',
+				esc_html__( 'Nenhum tema ativou as ferramentas de Configurações globais.', 'site-mcp' ),
+				esc_html__( 'Elas aparecem aqui quando o tema chama \SiteMcp\Options::register() com a option da sua tela de configurações, normalmente em inc/mcp-site/configuracoes-globais.php:', 'site-mcp' ),
+				esc_html( "add_action( 'site_mcp_define', static function () {\n\tif ( method_exists( '\\SiteMcp\\Options', 'register' ) ) {\n\t\t\\SiteMcp\\Options::register( 'meu_tema_options', array(\n\t\t\t'fields'   => meu_tema_option_fields(),\n\t\t\t'sanitize' => 'meu_tema_sanitize_options',\n\t\t) );\n\t}\n} );" ),
+				esc_url( Config::DOCS_URL ),
+				esc_html__( 'Contrato de integração com temas', 'site-mcp' )
+			);
+		}
+
 		$items   = Catalog::all();
 		$grouped = array();
 		foreach ( $items as $name => $item ) {

@@ -28,6 +28,9 @@ final class Config {
 	/** Slug, namespace REST e categoria das abilities. */
 	const SLUG = 'site-mcp';
 
+	/** Contrato de integração com temas (docs/integracao-tema.md). */
+	const DOCS_URL = 'https://github.com/brunoalbim/site-mcp/blob/main/docs/integracao-tema.md';
+
 	/** @var Config|null */
 	private static $instance = null;
 

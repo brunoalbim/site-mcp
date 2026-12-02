@@ -1,6 +1,6 @@
 <?php
 /**
- * Configurações globais mínimas, expostas ao MCP pelo filtro site_mcp_option_name.
+ * Configurações globais mínimas. A ligação com o Site MCP fica em inc/mcp-site/configuracoes-globais.php.
  *
  * @package McpTeste
  */
@@ -75,7 +75,3 @@ add_action(
 		add_option( 'mcp_teste_options', array_fill_keys( array_keys( mcp_teste_option_fields() ), '' ) );
 	}
 );
-
-// Contrato com o servidor MCP: nome da option e rótulos dos campos.
-add_filter( 'site_mcp_option_name', static function () { return 'mcp_teste_options'; } );
-add_filter( 'site_mcp_option_fields', 'mcp_teste_option_fields' );

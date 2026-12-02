@@ -37,6 +37,7 @@ jobs:
           find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
           php tests/oauth_util_test.php
           php tests/oauth_flow_test.php
+          php tests/options_test.php
 
       - name: Montar ZIP
         run: |

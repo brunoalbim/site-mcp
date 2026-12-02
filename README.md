@@ -37,7 +37,7 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 | Grupo | Ferramentas | Capability |
 |---|---|---|
 | Conteúdo | `listar-tipos-de-conteudo`, `listar-conteudo`, `ler-conteudo`, `criar-conteudo`, `atualizar-conteudo`, `listar-termos`, `criar-termo` | do próprio tipo e `edit_post` por ID |
-| Configurações globais | `ler-configuracoes`, `atualizar-configuracoes` | `manage_options` |
+| Configurações globais (ativadas pelo tema) | `ler-configuracoes`, `atualizar-configuracoes` | `manage_options` |
 | Mídia e menus | `listar-midia`, `enviar-midia-por-url`, `listar-menus`, `salvar-item-menu` | `upload_files`, `edit_theme_options` |
 | WooCommerce | abilities nativas `woocommerce/*` (produtos e pedidos) | as do WooCommerce |
 | Administração (somente leitura) | `listar-usuarios`, `listar-plugins`, `info-tema`, `info-site` e as abilities de leitura `core/*` | `list_users`, `activate_plugins`, `switch_themes`, `manage_options` |
@@ -47,6 +47,7 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 - **Nada é excluído.** Não existe ferramenta de exclusão. Conteúdo novo é criado como rascunho por padrão, e publicar exige a capability de publicar.
 - **Usuários, plugins e tema só em leitura.** Não existe ferramenta de escrita nessas áreas. Senhas e tokens nunca são devolvidos, e o e-mail dos usuários só aparece para quem tem `edit_users`.
 - **WooCommerce.** As ferramentas que excluem dados começam desligadas.
+- **Configurações globais só com o tema.** As duas ferramentas existem apenas quando o tema chama `\SiteMcp\Options::register()` com a option da tela de configurações dele. Sem isso, o painel mostra um aviso.
 
 ## Painel: Configurações › Integração com IA (MCP)
 
@@ -68,47 +69,20 @@ Implementa a [especificação de autorização do MCP](https://modelcontextproto
 - **Escopo do token:** só autentica em `/wp-json/site-mcp/mcp`.
 - **Armazenamento:** tokens e segredos ficam apenas como hash sha256.
 
-## Ferramentas do próprio site (temas e plugins)
+## Integração com temas
 
-Um tema ou plugin acrescenta ferramentas sem depender do Site MCP:
+**Contrato completo: [docs/integracao-tema.md](docs/integracao-tema.md)** (contrato v2, Site MCP 1.1.0+). Ele é a fonte de verdade para temas e para a skill `desenvolvimento-sites-wordpress`, que mantém um espelho em `references/servidor-mcp-tema.md`.
 
-```php
-add_action( 'site_mcp_define', static function () {
-	if ( ! class_exists( '\SiteMcp\Catalog' ) ) {
-		return;
-	}
-	\SiteMcp\Catalog::define( 'consultar-agenda', array(
-		'label'        => 'Consultar agenda',
-		'description'  => 'Lista os eventos entre duas datas.',
-		'group'        => 'site',
-		'readonly'     => true,
-		'input_schema' => \SiteMcp\Util::schema(
-			array( 'inicio' => array( 'type' => 'string' ), 'fim' => array( 'type' => 'string' ) ),
-			array( 'inicio', 'fim' )
-		),
-		'permission'   => static function ( array $input ) { return current_user_can( 'edit_posts' ); },
-		'execute'      => static function ( $input ) { return array( 'eventos' => array() ); },
-	) );
-} );
-```
+Resumo:
 
-Use sempre uma capability real em `permission` e as anotações `readonly`, `destructive` e `idempotent` corretas. Ferramentas `destructive` começam desligadas no painel.
-
-### Filtros
-
-| Filtro | Uso |
-|---|---|
-| `site_mcp_option_name` | Nome da option das Configurações globais (array). |
-| `site_mcp_option_fields` | Rótulos e tipos dos campos dessa option. |
-| `site_mcp_option_sanitize` | Sanitização, quando o `register_setting()` não está registrado em `init`. Requisições REST não disparam `admin_init`. |
-| `site_mcp_post_types` | Tipos de conteúdo disponíveis. |
-| `site_mcp_meta_keys` | Campos personalizados expostos por tipo. |
-| `site_mcp_abilities` | Nomes de abilities de plugins incluídas no servidor. |
-| `site_mcp_external_abilities` | Abilities de terceiros, com grupo e rótulo. |
+- **O plugin entrega as ferramentas nativas.** Conteúdo de qualquer CPT pelo parâmetro `post_type`, termos, mídia, menus, WooCommerce e administração só leitura, sem código no tema.
+- **O tema soma as ferramentas dele** em `inc/mcp-site/`, um arquivo por ferramenta, dentro do action `site_mcp_define`.
+- **Configurações globais:** `inc/mcp-site/configuracoes-globais.php` chama `\SiteMcp\Options::register( 'meu_tema_options', array( 'fields' => …, 'sanitize' => … ) )`. As regras de segurança ficam no plugin.
+- **Ferramentas próprias:** `\SiteMcp\Catalog::define( 'consultar-agenda', array( … ) )`, sempre protegidas por `class_exists( '\SiteMcp\Catalog' )`.
 
 ## Desenvolvimento
 
-- Testes: `php tests/oauth_util_test.php` e `php tests/oauth_flow_test.php`. O CI roda em PHP 7.4 e 8.3.
+- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php` e `php tests/options_test.php`. O CI roda em PHP 7.4 e 8.3.
 - **Release:** subir a `Version:` em `site-mcp.php` e enviar para a `main`. O workflow cria a tag `vX.Y.Z` e o release com `site-mcp.zip`.
 - **Ambiente ponta a ponta:** `e2e/` tem um Docker Compose com WordPress, MariaDB, MCP Adapter, este plugin e um tema de teste com uma ferramenta própria. Roda no Coolify com o build pack Docker Compose, `docker_compose_location` `/e2e/docker-compose.yml`. Para rodar localmente:
 

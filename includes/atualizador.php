@@ -66,7 +66,9 @@ final class Updater {
 	public static function latest(): ?array {
 		$key    = Config::get()->key( 'release' );
 		$cached = get_site_transient( $key );
-		if ( is_array( $cached ) ) {
+		// "Verificar novamente" em Painel › Atualizações ignora o cache.
+		$forced = is_admin() && ! empty( $_GET['force-check'] ) && current_user_can( 'update_plugins' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( is_array( $cached ) && ! $forced ) {
 			return $cached['version'] ? $cached : null;
 		}
 		$response = wp_remote_get(

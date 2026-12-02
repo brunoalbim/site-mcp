@@ -1,18 +1,24 @@
 <?php
 /**
- * Tools das Configurações globais do site (Options Page do tema ou de um plugin).
+ * Módulo de Configurações globais: o tema ativa, o plugin executa.
  *
- * Contrato com o módulo de opções (tema ou plugin), que informa o nome da option:
+ * As ferramentas ler-configuracoes e atualizar-configuracoes só existem quando
+ * o tema (ou um plugin) chama Options::register() dentro de site_mcp_define,
+ * normalmente em inc/mcp-site/configuracoes-globais.php:
  *
- *     add_filter( 'site_mcp_option_name', function () {
- *         return 'meu_tema_options';
+ *     add_action( 'site_mcp_define', static function () {
+ *         if ( ! method_exists( '\SiteMcp\Options', 'register' ) ) {
+ *             return;
+ *         }
+ *         \SiteMcp\Options::register( 'meu_tema_options', array(
+ *             'fields'   => meu_tema_option_fields(),
+ *             'sanitize' => 'meu_tema_sanitize_options',
+ *         ) );
  *     } );
  *
- * Opcionalmente, rótulos e tipos dos campos pelo filtro
- * site_mcp_option_fields (chave => label, type). A gravação passa pelo
- * sanitize_callback de register_setting(), que precisa ser registrado no hook
- * init (requisições REST não disparam admin_init), ou pelo callable do filtro
- * site_mcp_option_sanitize; sem nenhum dos dois, a tool recusa gravar.
+ * Regras de segurança (permissão, chaves conhecidas, valores simples, segredos
+ * e sanitização obrigatória) ficam aqui e chegam aos sites pelas atualizações
+ * do plugin. Contrato completo: docs/integracao-tema.md.
  *
  * @package SiteMcp
  */
@@ -22,12 +28,69 @@ namespace SiteMcp;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Acesso às Configurações globais.
+ * Configurações globais registradas pelo tema.
  */
 final class Options {
 
+	/** @var string Nome da option (array) registrada pelo tema. */
+	private static $name = '';
+
+	/** @var array<string, array> Campos conhecidos: chave => label, type, description. */
+	private static $fields = array();
+
+	/** @var callable|null Sanitização informada pelo tema. */
+	private static $sanitize = null;
+
+	/**
+	 * Ativa as ferramentas de Configurações globais para uma option do tipo array.
+	 *
+	 * Chame uma única vez, dentro do action site_mcp_define.
+	 *
+	 * @param string $option Nome da option (a mesma do register_setting()).
+	 * @param array  $args {
+	 *     @type array    $fields   Chave => array( 'label' => …, 'type' => text|email|url|tel|textarea|number|boolean, 'description' => … ).
+	 *     @type callable $sanitize Recebe o array completo e devolve o array limpo. Recomendado; sem ele,
+	 *                              vale o sanitize_callback do register_setting() registrado em init.
+	 * }
+	 * @return bool Se as ferramentas foram definidas.
+	 */
+	public static function register( string $option, array $args = array() ): bool {
+		if ( '' !== self::$name ) {
+			_doing_it_wrong( __METHOD__, esc_html( 'As Configurações globais já foram registradas com a option ' . self::$name . '.' ), '1.1.0' );
+			return false;
+		}
+		if ( ! preg_match( '/^[a-z0-9_\-]{1,191}$/', $option ) ) {
+			_doing_it_wrong( __METHOD__, esc_html( "Nome de option inválido: {$option}" ), '1.1.0' );
+			return false;
+		}
+		if ( isset( $args['sanitize'] ) && ! is_callable( $args['sanitize'] ) ) {
+			_doing_it_wrong( __METHOD__, esc_html( 'O argumento sanitize precisa ser um callable.' ), '1.1.0' );
+			return false;
+		}
+
+		self::$name     = $option;
+		self::$fields   = self::normalize_fields( (array) ( $args['fields'] ?? array() ) );
+		self::$sanitize = $args['sanitize'] ?? null;
+		self::define_tools();
+		return true;
+	}
+
+	/** Se algum tema ou plugin ativou o módulo nesta requisição. */
+	public static function is_registered(): bool {
+		return '' !== self::$name;
+	}
+
 	public static function name(): string {
-		return (string) apply_filters( 'site_mcp_option_name', '' );
+		return self::$name;
+	}
+
+	/**
+	 * Campos conhecidos, sem os que têm cara de segredo.
+	 *
+	 * @return array<string, array>
+	 */
+	public static function fields(): array {
+		return self::$fields;
 	}
 
 	/** Campos com cara de segredo nunca são lidos nem gravados pelo MCP. */
@@ -36,37 +99,28 @@ final class Options {
 	}
 
 	/**
-	 * Rótulos e tipos conhecidos dos campos.
-	 *
-	 * @return array<string, array>
-	 */
-	public static function fields(): array {
-		return (array) apply_filters( 'site_mcp_option_fields', array() );
-	}
-
-	/**
-	 * Sanitização da option: a do register_setting() ou a do filtro
-	 * site_mcp_option_sanitize. Requisições REST não disparam
-	 * admin_init, então o setting precisa ser registrado em init.
+	 * Sanitização: a informada no register() ou a do register_setting().
 	 *
 	 * @return callable|null
 	 */
 	public static function sanitizer() {
+		if ( is_callable( self::$sanitize ) ) {
+			return self::$sanitize;
+		}
 		$settings = function_exists( 'get_registered_settings' ) ? get_registered_settings() : array();
-		$callback = $settings[ self::name() ]['sanitize_callback'] ?? null;
-		$callback = apply_filters( 'site_mcp_option_sanitize', $callback );
+		$callback = $settings[ self::$name ]['sanitize_callback'] ?? null;
 		return is_callable( $callback ) ? $callback : null;
 	}
 
 	/**
-	 * Valores atuais sem segredos.
+	 * Valores atuais sem segredos, com os campos conhecidos sempre presentes.
 	 *
 	 * @return array<string, mixed>
 	 */
 	public static function values(): array {
-		$values = get_option( self::name(), array() );
+		$values = get_option( self::$name, array() );
 		$values = is_array( $values ) ? $values : array();
-		foreach ( self::fields() as $key => $field ) {
+		foreach ( array_keys( self::$fields ) as $key ) {
 			if ( ! array_key_exists( $key, $values ) ) {
 				$values[ $key ] = '';
 			}
@@ -78,11 +132,64 @@ final class Options {
 		}
 		return $values;
 	}
-}
 
-add_action(
-	'site_mcp_define',
-	static function () {
+	/**
+	 * Aplica alterações parciais e grava passando pela sanitização.
+	 *
+	 * @param array $changes Chave => novo valor.
+	 * @return array|\WP_Error Valores salvos ou erro.
+	 */
+	public static function update( array $changes ) {
+		$current = get_option( self::$name, array() );
+		$current = is_array( $current ) ? $current : array();
+		$known   = array_unique( array_merge( array_keys( $current ), array_keys( self::$fields ) ) );
+		foreach ( $changes as $key => $value ) {
+			$key = (string) $key;
+			if ( ! in_array( $key, $known, true ) || self::is_secret( $key ) ) {
+				/* translators: %s: chave do campo. */
+				return Util::error( 'mcp_unknown_option', sprintf( __( 'O campo "%s" não existe nas Configurações globais.', 'site-mcp' ), $key ) );
+			}
+			if ( ! is_scalar( $value ) && null !== $value ) {
+				/* translators: %s: chave do campo. */
+				return Util::error( 'mcp_invalid_option', sprintf( __( 'O campo "%s" aceita apenas texto, número ou booleano.', 'site-mcp' ), $key ) );
+			}
+			$current[ $key ] = $value;
+		}
+		$sanitize = self::sanitizer();
+		if ( ! $sanitize ) {
+			return Util::error( 'mcp_options_unsanitized', __( 'As Configurações globais não têm sanitização: informe sanitize no Options::register() ou chame register_setting() com sanitize_callback no hook init.', 'site-mcp' ), 500 );
+		}
+		update_option( self::$name, call_user_func( $sanitize, $current ) );
+		return self::values();
+	}
+
+	/**
+	 * @param array $fields Campos informados pelo tema.
+	 * @return array<string, array>
+	 */
+	private static function normalize_fields( array $fields ): array {
+		$clean = array();
+		foreach ( $fields as $key => $field ) {
+			$key = (string) $key;
+			if ( '' === $key || self::is_secret( $key ) ) {
+				continue;
+			}
+			$field         = is_array( $field ) ? $field : array( 'label' => (string) $field );
+			$clean[ $key ] = array(
+				'label'       => (string) ( $field['label'] ?? $key ),
+				'type'        => (string) ( $field['type'] ?? 'text' ),
+				'description' => (string) ( $field['description'] ?? '' ),
+			);
+		}
+		return $clean;
+	}
+
+	/** Permissão comum às duas ferramentas. */
+	public static function can_manage(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	private static function define_tools(): void {
 		Catalog::define(
 			'ler-configuracoes',
 			array(
@@ -92,16 +199,11 @@ add_action(
 				'readonly'     => true,
 				'idempotent'   => true,
 				'input_schema' => Util::schema( array() ),
-				'permission'   => static function () {
-					if ( '' === Options::name() ) {
-						return Util::error( 'mcp_options_unavailable', __( 'Nenhum tema ou plugin informou a option das Configurações globais (filtro site_mcp_option_name).', 'site-mcp' ), 404 );
-					}
-					return current_user_can( 'manage_options' );
-				},
+				'permission'   => array( __CLASS__, 'can_manage' ),
 				'execute'      => static function () {
 					return array(
-						'values' => Options::values(),
-						'fields' => Options::fields(),
+						'values' => self::values(),
+						'fields' => self::fields(),
 					);
 				},
 			)
@@ -123,38 +225,12 @@ add_action(
 					),
 					array( 'values' )
 				),
-				'permission'   => static function () {
-					if ( '' === Options::name() ) {
-						return Util::error( 'mcp_options_unavailable', __( 'Nenhum tema ou plugin informou a option das Configurações globais (filtro site_mcp_option_name).', 'site-mcp' ), 404 );
-					}
-					return current_user_can( 'manage_options' );
-				},
+				'permission'   => array( __CLASS__, 'can_manage' ),
 				'execute'      => static function ( $input ) {
-					$name    = Options::name();
-					$current = get_option( $name, array() );
-					$current = is_array( $current ) ? $current : array();
-					$known   = array_unique( array_merge( array_keys( $current ), array_keys( Options::fields() ) ) );
-					$changes = (array) ( $input['values'] ?? array() );
-					foreach ( $changes as $key => $value ) {
-						$key = (string) $key;
-						if ( ! in_array( $key, $known, true ) || Options::is_secret( $key ) ) {
-							/* translators: %s: chave do campo. */
-							return Util::error( 'mcp_unknown_option', sprintf( __( 'O campo "%s" não existe nas Configurações globais.', 'site-mcp' ), $key ) );
-						}
-						if ( ! is_scalar( $value ) && null !== $value ) {
-							/* translators: %s: chave do campo. */
-							return Util::error( 'mcp_invalid_option', sprintf( __( 'O campo "%s" aceita apenas texto, número ou booleano.', 'site-mcp' ), $key ) );
-						}
-						$current[ $key ] = $value;
-					}
-					$sanitize = Options::sanitizer();
-					if ( ! $sanitize ) {
-						return Util::error( 'mcp_options_unsanitized', __( 'A sanitização das Configurações globais não está registrada nesta requisição: chame register_setting() no hook init (não só em admin_init) ou informe o filtro site_mcp_option_sanitize.', 'site-mcp' ), 500 );
-					}
-					update_option( $name, call_user_func( $sanitize, $current ) );
-					return array( 'values' => Options::values() );
+					$result = self::update( (array) ( $input['values'] ?? array() ) );
+					return is_wp_error( $result ) ? $result : array( 'values' => $result );
 				},
 			)
 		);
 	}
-);
+}
