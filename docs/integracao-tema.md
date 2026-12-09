@@ -292,10 +292,14 @@ Os filtros `site_mcp_option_name`, `site_mcp_option_fields` e `site_mcp_option_s
 | Plugin (fonte) | `docs/integracao-tema.md`, mais o tema de exemplo em `e2e/tema/` |
 | Skill (espelho) | `skills/desenvolvimento-sites-wordpress/references/servidor-mcp-tema.md` e os gates `foundation.mcp.*` em `scripts/wordpress_theme_workflow.py` |
 
-Ao mudar qualquer API pública desta página:
+Toda mudança na API pública desta página atualiza este documento. O número do **contrato** no topo diz o que o tema precisa fazer, não o que o plugin oferece.
 
-1. Atualize este documento e suba o número do **contrato** no topo, junto com a versão mínima do plugin.
+Quando um tema que segue o contrato atual precisa mudar (remoção, renomeação, assinatura ou comportamento diferente, passo novo obrigatório):
+
+1. Suba o número do contrato no topo, junto com a versão mínima do plugin, e registre o que saiu em "Removidos".
 2. Atualize o `e2e/tema/` para usar a API nova.
 3. Atualize o espelho na skill: o número do contrato, os exemplos e os gates que conferem o tema.
+
+Quando a mudança só acrescenta algo opcional (método, hook, chave ou ferramenta nova), o número fica. Documente aqui com a versão em que entrou, por exemplo `default` (1.2.0+), e atualize a skill só se ela for usar o recurso novo.
 
 O contrário também vale: se a skill precisar de algo novo do plugin, a mudança começa aqui.
