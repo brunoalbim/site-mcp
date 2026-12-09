@@ -51,11 +51,20 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 
 ## Painel: Configurações › Integração com IA (MCP)
 
-- **Status:** WordPress, MCP Adapter, HTTPS, links permanentes, senhas de aplicativo e endpoint.
+- **Status:** WordPress, MCP Adapter, HTTPS, links permanentes, senhas de aplicativo, endpoint, servidor padrão do MCP Adapter e plugin AI oficial.
 - **Ferramentas:** um interruptor por ferramenta e por tipo de conteúdo. Uma ferramenta desligada sai do servidor e é recusada se for chamada diretamente.
 - **Login OAuth:** ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
 - **Conexões autorizadas:** com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil.
 - **Guias de conexão e registro das alterações.**
+
+## Convivência com o plugin AI oficial e o MCP Adapter
+
+O plugin oficial **[AI](https://github.com/WordPress/ai)** (WordPress/ai) traz recursos de IA para dentro do painel e do editor (título, resumo, texto alternativo, imagens, AI Workspace), com chave de API de um provedor. Ele não substitui o Site MCP: não tem login OAuth, então o claude.ai web não conecta, e sua parte de MCP são experimentos sobre o **servidor padrão** do MCP Adapter. Os dois podem ficar ativos juntos.
+
+- **Um único servidor MCP.** Enquanto o Site MCP está ativo, o servidor padrão do MCP Adapter (`/wp-json/mcp/mcp-adapter-default-server`) fica desligado. Ele só aceita senha de aplicativo, não passa pelos interruptores do painel e, com o experimento **Custom Abilities** do plugin AI, expõe abilities experimentais que excluem conteúdo, mídia e termos. Para religá-lo, use **Liberar servidor padrão do MCP Adapter** no painel.
+- **As ferramentas do Site MCP nunca ficam públicas no servidor padrão**, mesmo que o experimento **MCP Access** tente expô-las.
+- **Abilities novas do core entram desligadas.** O Site MCP inclui as abilities de leitura `core/*`. `core/get-site-info` e `core/get-environment-info` começam ligadas; as que surgirem depois (como `core/content-query`, `core/users-query` e `core/settings-get` do WordPress 7.2 ou do plugin AI) aparecem no painel desligadas até alguém ligar. `core-experimental/*` nunca entra sozinha.
+- **Recomendação:** instale o plugin AI só se o cliente quiser os recursos de IA no editor, e não ligue MCP Access nem Custom Abilities. O painel mostra o plugin AI no Status e avisa quando esses experimentos estão ligados.
 
 ## OAuth 2.1
 
@@ -82,7 +91,7 @@ Resumo:
 
 ## Desenvolvimento
 
-- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php` e `php tests/options_test.php`. O CI roda em PHP 7.4 e 8.3.
+- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php`, `php tests/options_test.php` e `php tests/coexistencia_test.php`. O CI roda em PHP 7.4 e 8.3.
 - **Release:** subir a `Version:` em `site-mcp.php` e enviar para a `main`. O workflow cria a tag `vX.Y.Z` e o release com `site-mcp.zip`.
 - **Ambiente ponta a ponta:** `e2e/` tem um Docker Compose com WordPress, MariaDB, MCP Adapter, este plugin e um tema de teste com uma ferramenta própria. Roda no Coolify com o build pack Docker Compose, `docker_compose_location` `/e2e/docker-compose.yml`. Para rodar localmente:
 

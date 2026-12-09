@@ -3,7 +3,7 @@
  * Plugin Name:       Site MCP
  * Plugin URI:        https://github.com/brunoalbim/site-mcp
  * Description:       Servidor MCP com login OAuth 2.1 para conectar o site a assistentes de IA (claude.ai, ChatGPT, Codex, Claude Code). Ferramentas de conteúdo para posts, páginas e CPTs, Configurações globais, mídia, menus e WooCommerce; administração somente leitura; painel para ligar cada ferramenta.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 6.9
  * Requires PHP:      7.4
  * Requires Plugins:  mcp-adapter

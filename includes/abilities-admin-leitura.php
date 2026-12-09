@@ -171,23 +171,44 @@ add_action(
 	}
 );
 
-// Abilities somente leitura do core (ex.: core/get-site-info, core/get-environment-info).
+/**
+ * Abilities somente leitura do core incluídas no servidor.
+ *
+ * Só o prefixo estável core/ entra; core-experimental/* (escritas do pacote
+ * wordpress/abilities e do plugin AI oficial) nunca entra sozinha. As duas
+ * conhecidas começam ligadas; qualquer outra core/* que surgir (WordPress 7.2,
+ * plugin AI) aparece no painel desligada até o administrador decidir.
+ *
+ * @param array<string, array> $external Abilities de terceiros já incluídas.
+ * @param array<string, array> $names_meta Nome completo => meta de cada ability registrada no site.
+ * @return array<string, array>
+ */
+function core_readonly_abilities( array $external, array $names_meta ): array {
+	$known = array( 'core/get-site-info', 'core/get-environment-info' );
+	foreach ( $names_meta as $name => $meta ) {
+		$name = (string) $name;
+		if ( 0 !== strpos( $name, 'core/' ) || empty( $meta['annotations']['readonly'] ) || isset( $external[ $name ] ) ) {
+			continue;
+		}
+		$external[ $name ] = array(
+			'group'    => 'admin',
+			'readonly' => true,
+			'default'  => in_array( $name, $known, true ),
+		);
+	}
+	return $external;
+}
+
 add_filter(
 	'site_mcp_external_abilities',
 	static function ( array $external ): array {
 		if ( ! function_exists( 'wp_get_abilities' ) ) {
 			return $external;
 		}
+		$names_meta = array();
 		foreach ( wp_get_abilities() as $ability ) {
-			$name = $ability->get_name();
-			$meta = (array) $ability->get_meta();
-			if ( 0 === strpos( $name, 'core/' ) && ! empty( $meta['annotations']['readonly'] ) && ! isset( $external[ $name ] ) ) {
-				$external[ $name ] = array(
-					'group'    => 'admin',
-					'readonly' => true,
-				);
-			}
+			$names_meta[ $ability->get_name() ] = (array) $ability->get_meta();
 		}
-		return $external;
+		return core_readonly_abilities( $external, $names_meta );
 	}
 );

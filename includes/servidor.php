@@ -4,8 +4,13 @@
  *
  * O servidor lista explicitamente as abilities do catálogo que estão ativas
  * no painel. Abilities do Site MCP não aparecem no servidor padrão do adapter
- * (meta.mcp.public = false), para que os interruptores do painel valham em
- * um único lugar.
+ * (meta.mcp.public = false, mesmo que outro plugin, como o AI oficial, tente
+ * expô-las), para que os interruptores do painel valham em um único lugar.
+ *
+ * O servidor padrão do MCP Adapter (/wp-json/mcp/mcp-adapter-default-server)
+ * fica desligado enquanto o Site MCP estiver ativo, salvo escolha contrária no
+ * painel: é uma segunda porta, sem OAuth e sem os interruptores do painel, que
+ * expõe toda ability pública do site, inclusive as que excluem dados.
  *
  * @package SiteMcp
  */
@@ -28,6 +33,41 @@ final class Server {
 
 	public static function boot(): void {
 		add_action( 'mcp_adapter_init', array( __CLASS__, 'register' ) );
+		add_filter( 'mcp_adapter_create_default_server', array( __CLASS__, 'filter_default_server' ), 100 );
+		// Depois do override do MCP Access do plugin AI (prioridade 100).
+		add_filter( 'wp_register_ability_args', array( __CLASS__, 'keep_private' ), 1000, 2 );
+	}
+
+	/** Servidor padrão do MCP Adapter liberado no painel (desligado por padrão). */
+	public static function default_server_allowed(): bool {
+		return (bool) get_option( Config::get()->key( 'servidor_padrao' ), false );
+	}
+
+	/**
+	 * @param mixed $create Valor do filtro mcp_adapter_create_default_server.
+	 * @return bool
+	 */
+	public static function filter_default_server( $create ): bool {
+		return (bool) $create && self::default_server_allowed();
+	}
+
+	/**
+	 * Abilities do Site MCP nunca ficam públicas no servidor padrão.
+	 *
+	 * @param mixed  $args Argumentos de wp_register_ability().
+	 * @param string $name Nome completo da ability.
+	 * @return mixed
+	 */
+	public static function keep_private( $args, $name = '' ) {
+		if ( ! is_array( $args ) || 0 !== strpos( (string) $name, Config::SLUG . '/' ) ) {
+			return $args;
+		}
+		$meta          = isset( $args['meta'] ) && is_array( $args['meta'] ) ? $args['meta'] : array();
+		$mcp           = isset( $meta['mcp'] ) && is_array( $meta['mcp'] ) ? $meta['mcp'] : array();
+		$mcp['public'] = false;
+		$meta['mcp']   = $mcp;
+		$args['meta']  = $meta;
+		return $args;
 	}
 
 	/**

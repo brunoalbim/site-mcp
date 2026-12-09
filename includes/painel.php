@@ -26,6 +26,7 @@ final class Panel {
 		add_action( 'admin_post_' . self::action( 'ativar' ), array( __CLASS__, 'handle_toggle' ) );
 		add_action( 'admin_post_' . self::action( 'ferramentas' ), array( __CLASS__, 'handle_tools' ) );
 		add_action( 'admin_post_' . self::action( 'oauth' ), array( __CLASS__, 'handle_oauth' ) );
+		add_action( 'admin_post_' . self::action( 'servidor_padrao' ), array( __CLASS__, 'handle_default_server' ) );
 		add_action( 'admin_post_' . self::action( 'revogar' ), array( __CLASS__, 'handle_revoke' ) );
 		add_action( 'show_user_profile', array( __CLASS__, 'render_profile' ) );
 		add_action( 'personal_options_update', array( __CLASS__, 'handle_profile' ) );
@@ -81,6 +82,40 @@ final class Panel {
 		Control::log( $on ? 'Servidor MCP ligado' : 'Servidor MCP desligado' );
 		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
 		exit;
+	}
+
+	public static function handle_default_server(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'servidor_padrao' ) );
+		$on = ! empty( $_POST['servidor_padrao'] );
+		update_option( Config::get()->key( 'servidor_padrao' ), $on, false );
+		Control::log( $on ? 'Servidor padrão do MCP Adapter liberado' : 'Servidor padrão do MCP Adapter desligado' );
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
+		exit;
+	}
+
+	/**
+	 * Plugin AI oficial (WordPress/ai) e os experimentos que mexem no MCP.
+	 *
+	 * @return array{active: bool, version: string, mcp_access: bool, custom_abilities: bool}
+	 */
+	public static function official_ai_plugin(): array {
+		$active = defined( 'WPAI_VERSION' );
+		$flag   = static function ( string $id ) use ( $active ): bool {
+			if ( ! $active ) {
+				return false;
+			}
+			$option = "wpai_feature_{$id}_enabled";
+			return (bool) apply_filters( $option, (bool) get_option( $option, false ) );
+		};
+		return array(
+			'active'           => $active,
+			'version'          => $active ? (string) constant( 'WPAI_VERSION' ) : '',
+			'mcp_access'       => $flag( 'mcp-adapter' ),
+			'custom_abilities' => $flag( 'custom-abilities' ),
+		);
 	}
 
 	public static function handle_tools(): void {
@@ -260,10 +295,51 @@ final class Panel {
 			$config->is_active(),
 			'<code>' . esc_html( $config->endpoint_url() ) . '</code>'
 		);
+		$default_on = Server::default_server_allowed();
+		self::row(
+			__( 'Servidor padrão do MCP Adapter', 'site-mcp' ),
+			! $default_on,
+			$default_on
+				? esc_html__( 'Liberado: /wp-json/mcp/mcp-adapter-default-server também atende, só com senha de aplicativo, sem os interruptores deste painel e com toda ability pública do site, inclusive as que excluem dados.', 'site-mcp' )
+				: esc_html__( 'Desligado (recomendado): o único servidor MCP do site é o endpoint acima.', 'site-mcp' )
+		);
+		$ai = self::official_ai_plugin();
+		if ( $ai['active'] ) {
+			$experiments = array();
+			if ( $ai['mcp_access'] ) {
+				$experiments[] = 'MCP Access';
+			}
+			if ( $ai['custom_abilities'] ) {
+				$experiments[] = 'Custom Abilities';
+			}
+			self::row(
+				__( 'Plugin AI oficial', 'site-mcp' ),
+				! $experiments,
+				esc_html(
+					$experiments
+						/* translators: 1: versão, 2: experimentos ligados. */
+						? sprintf( __( 'Versão %1$s com experimentos de MCP ligados: %2$s. Eles atuam no servidor padrão do MCP Adapter, não neste servidor; com o servidor padrão desligado, não têm efeito pelo MCP. Custom Abilities registra abilities experimentais que criam, alteram e excluem conteúdo, mídia e termos: não as libere aqui.', 'site-mcp' ), $ai['version'], implode( ', ', $experiments ) )
+						/* translators: %s: versão. */
+						: sprintf( __( 'Versão %s ativa, sem os experimentos MCP Access e Custom Abilities. Convive com o Site MCP.', 'site-mcp' ), $ai['version'] )
+				)
+			);
+		}
 		if ( '' !== Server::$error ) {
 			self::row( __( 'Erro do servidor', 'site-mcp' ), false, esc_html( Server::$error ) );
 		}
 		echo '</tbody></table>';
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( 'servidor_padrao' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'servidor_padrao' ) ) . '">';
+		if ( $default_on ) {
+			echo '<p>';
+			submit_button( __( 'Desligar servidor padrão do MCP Adapter', 'site-mcp' ), 'secondary', 'submit', false );
+		} else {
+			echo '<input type="hidden" name="servidor_padrao" value="1"><p>';
+			submit_button( __( 'Liberar servidor padrão do MCP Adapter', 'site-mcp' ), 'secondary', 'submit', false );
+		}
+		echo '</p></form>';
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( self::action( 'ativar' ) );
@@ -282,7 +358,7 @@ final class Panel {
 	private static function render_tools(): void {
 		$config = Config::get();
 		echo '<h2>' . esc_html__( 'Ferramentas', 'site-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Escolha o que os assistentes de IA podem usar. Ferramentas desligadas somem da lista do servidor e são recusadas se chamadas diretamente. Usuários, plugins e tema têm apenas ferramentas de leitura. Ferramentas que excluem dados começam desligadas.', 'site-mcp' ) . '</p>';
+		echo '<p>' . esc_html__( 'Escolha o que os assistentes de IA podem usar. Ferramentas desligadas somem da lista do servidor e são recusadas se chamadas diretamente. Usuários, plugins e tema têm apenas ferramentas de leitura. Ferramentas que excluem dados começam desligadas, assim como abilities de leitura do core que surgirem em atualizações do WordPress ou de outros plugins.', 'site-mcp' ) . '</p>';
 		if ( ! $config->abilities_supported() ) {
 			echo '<p>' . esc_html__( 'Disponível a partir do WordPress 6.9.', 'site-mcp' ) . '</p>';
 			return;
@@ -317,7 +393,8 @@ final class Panel {
 			echo '<table class="widefat striped"><thead><tr><th style="width:3em">' . esc_html__( 'Ativa', 'site-mcp' ) . '</th><th>' . esc_html__( 'Ferramenta', 'site-mcp' ) . '</th><th>' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Descrição', 'site-mcp' ) . '</th></tr></thead><tbody>';
 			foreach ( $grouped[ $group ] as $name => $item ) {
 				$locked  = 'admin' === $group && ! $item['readonly'];
-				$enabled = ! $locked && Control::is_enabled( $name, $item['destructive'] );
+				$enabled = ! $locked && Control::is_enabled( $name, $item['destructive'], $item['default'] );
+				$is_new  = false === $item['default'] && ! Control::has_choice( $name );
 				$kind    = $item['readonly'] ? __( 'Leitura', 'site-mcp' ) : ( $item['destructive'] ? __( 'Exclui dados', 'site-mcp' ) : __( 'Altera dados', 'site-mcp' ) );
 				$id      = 'mcp-tool-' . md5( $name );
 				printf(
@@ -327,7 +404,8 @@ final class Panel {
 					checked( $enabled, true, false ),
 					disabled( $locked || 'ausente' === $item['source'], true, false ),
 					esc_html( $item['label'] ),
-					'ausente' === $item['source'] ? ' <em>' . esc_html__( '(não registrada neste site)', 'site-mcp' ) . '</em>' : '',
+					( 'ausente' === $item['source'] ? ' <em>' . esc_html__( '(não registrada neste site)', 'site-mcp' ) . '</em>' : '' )
+					. ( $is_new ? ' <em>' . esc_html__( '(nova: começa desligada)', 'site-mcp' ) . '</em>' : '' ),
 					esc_html( $kind ),
 					esc_html( $item['description'] )
 				);

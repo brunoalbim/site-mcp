@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: mcp-adapter
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,6 +21,7 @@ Conecta o site a assistentes de IA pelo Model Context Protocol. Quem conecta ent
 * Usuários, plugins e tema somente em leitura.
 * Painel em Configurações › Integração com IA (MCP) para ligar cada ferramenta e tipo de conteúdo, controlar o login OAuth e revogar conexões.
 * Login OAuth 2.1 próprio (CIMD, DCR, PKCE, rotação de refresh token).
+* Convive com o plugin AI oficial: desliga o servidor padrão do MCP Adapter e mantém um único servidor MCP no site.
 
 Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com/brunoalbim/site-mcp
 
@@ -32,6 +33,13 @@ Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com
 4. No claude.ai: Configurações › Conectores › Adicionar conector personalizado com https://<site>/wp-json/site-mcp/mcp.
 
 == Changelog ==
+
+= 1.2.0 =
+* Convivência com o plugin AI oficial (WordPress/ai): o servidor padrão do MCP Adapter (/wp-json/mcp/mcp-adapter-default-server) fica desligado enquanto o Site MCP estiver ativo. É uma segunda porta, só com senha de aplicativo e sem os interruptores do painel, que com o experimento Custom Abilities expõe abilities que excluem conteúdo, mídia e termos. Pode ser liberado no painel.
+* As abilities do Site MCP ficam sempre fora do servidor padrão, mesmo que o experimento MCP Access tente expô-las.
+* Abilities de leitura core/* que surgirem (WordPress 7.2, plugin AI) entram no painel desligadas; core/get-site-info e core/get-environment-info continuam ligadas. core-experimental/* nunca entra sozinha.
+* Painel: status do servidor padrão e do plugin AI oficial, com aviso quando MCP Access ou Custom Abilities estão ligados.
+* site_mcp_external_abilities aceita a chave opcional default (estado inicial no painel).
 
 = 1.1.0 =
 * Configurações globais: as ferramentas ler-configuracoes e atualizar-configuracoes só existem quando o tema chama \SiteMcp\Options::register() (em inc/mcp-site/configuracoes-globais.php). Saem os filtros site_mcp_option_name, site_mcp_option_fields e site_mcp_option_sanitize.

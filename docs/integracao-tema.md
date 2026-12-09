@@ -240,7 +240,7 @@ O plugin só registra a ability com o servidor ligado e a ferramenta ativa no pa
 | Filtro | Recebe | Uso |
 |---|---|---|
 | `site_mcp_abilities` | `string[]` | Nomes completos de abilities já registradas por plugins (`plugin-formularios/listar-envios`), que entram no grupo "Outras abilities". |
-| `site_mcp_external_abilities` | `array<string, array{group, label?, description?, readonly?, destructive?}>` | O mesmo, com grupo e rótulos. |
+| `site_mcp_external_abilities` | `array<string, array{group, label?, description?, readonly?, destructive?, default?}>` | O mesmo, com grupo e rótulos. `default` (1.2.0+, opcional) é o estado inicial no painel antes de uma escolha salva; sem ele, só as que excluem dados começam desligadas. |
 
 Todas respeitam os interruptores do painel.
 

@@ -86,7 +86,8 @@ final class Catalog {
 	 * Inclui no servidor uma ability registrada por terceiros (core, WooCommerce, plugin).
 	 *
 	 * @param string $name Nome completo, ex.: core/get-site-info.
-	 * @param array  $spec group e, opcionalmente, label, description, readonly, destructive.
+	 * @param array  $spec group e, opcionalmente, label, description, readonly, destructive
+	 *                     e default (estado inicial no painel antes de uma escolha salva).
 	 */
 	public static function external( string $name, array $spec = array() ): void {
 		self::$external[ $name ] = array_merge( array( 'group' => 'outras' ), $spec );
@@ -183,7 +184,7 @@ final class Catalog {
 	/**
 	 * Todas as tools conhecidas (tema + terceiros), por nome completo, para o painel e o servidor.
 	 *
-	 * @return array<string, array> label, description, group, readonly, destructive, source.
+	 * @return array<string, array> label, description, group, readonly, destructive, default, source.
 	 */
 	public static function all(): array {
 		self::load();
@@ -196,6 +197,7 @@ final class Catalog {
 				'group'       => isset( self::groups()[ $spec['group'] ] ) ? $spec['group'] : 'site',
 				'readonly'    => (bool) $spec['readonly'],
 				'destructive' => (bool) $spec['destructive'],
+				'default'     => null,
 				'source'      => 'site-mcp',
 			);
 		}
@@ -241,7 +243,7 @@ final class Catalog {
 			if ( ! function_exists( 'wp_has_ability' ) || ! wp_has_ability( $name ) ) {
 				continue;
 			}
-			if ( ! Control::is_enabled( $name, $item['destructive'] ) ) {
+			if ( ! Control::is_enabled( $name, $item['destructive'], $item['default'] ) ) {
 				continue;
 			}
 			if ( 'admin' === $item['group'] && ! $item['readonly'] ) {
@@ -263,6 +265,7 @@ final class Catalog {
 			'group'       => $group,
 			'readonly'    => isset( $spec['readonly'] ) ? (bool) $spec['readonly'] : ! empty( $annotations['readonly'] ),
 			'destructive' => isset( $spec['destructive'] ) ? (bool) $spec['destructive'] : ( ! empty( $annotations['destructive'] ) || false !== strpos( $name, 'delete' ) ),
+			'default'     => isset( $spec['default'] ) ? (bool) $spec['default'] : null,
 			'source'      => $ability ? 'externa' : 'ausente',
 		);
 	}
@@ -290,14 +293,27 @@ final class Control {
 	}
 
 	/**
-	 * Tool ativa? Sem escolha salva, tools que excluem ou destroem dados começam desligadas.
+	 * Tool ativa? Sem escolha salva, vale o default do item; sem default, tools que
+	 * excluem ou destroem dados começam desligadas e as demais ligadas.
+	 *
+	 * @param string    $name        Nome completo.
+	 * @param bool      $destructive Exclui ou destrói dados.
+	 * @param bool|null $default     Estado inicial declarado (null: pela regra acima).
 	 */
-	public static function is_enabled( string $name, bool $destructive = false ): bool {
+	public static function is_enabled( string $name, bool $destructive = false, $default = null ): bool {
 		$data = self::data();
 		if ( array_key_exists( $name, $data['tools'] ) ) {
 			return (bool) $data['tools'][ $name ];
 		}
+		if ( null !== $default ) {
+			return (bool) $default && ! $destructive;
+		}
 		return ! $destructive;
+	}
+
+	/** Já existe escolha salva no painel para a tool? */
+	public static function has_choice( string $name ): bool {
+		return array_key_exists( $name, self::data()['tools'] );
 	}
 
 	public static function post_type_enabled( string $post_type ): bool {
