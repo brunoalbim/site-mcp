@@ -104,7 +104,7 @@ Resumo:
 
 ## Desenvolvimento
 
-- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php`, `php tests/options_test.php`, `php tests/coexistencia_test.php` e `php tests/instrucoes_test.php`. O CI roda em PHP 7.4 e 8.3.
+- Testes: `sh tests/run.sh` checa a sintaxe de todos os arquivos e roda todos os `tests/*_test.php` com todos os avisos ligados; reprova se um teste falhar ou imprimir `Deprecated`, `Warning` ou `Notice`. O CI roda em PHP 7.4 (piso do plugin), 8.2 (piso padrão dos temas) e 8.5 (PHP mais novo), e o ambiente `e2e/` usa PHP 8.5.
 - **Release:** subir a `Version:` em `site-mcp.php` e enviar para a `main`. O workflow cria a tag `vX.Y.Z` e o release com `site-mcp.zip`.
 - **Ambiente ponta a ponta:** `e2e/` tem um Docker Compose com WordPress, MariaDB, MCP Adapter, este plugin e um tema de teste com uma ferramenta própria, um CPT com descrição e um guia do tema. Roda no Coolify com o build pack Docker Compose, `docker_compose_location` `/e2e/docker-compose.yml`. Para rodar localmente:
 

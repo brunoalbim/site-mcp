@@ -50,7 +50,9 @@ namespace {
 		foreach ( array( '\SiteMcp\Options' => array( 'name' => '', 'fields' => array(), 'sanitize' => null ), '\SiteMcp\Catalog' => array( 'tools' => array() ) ) as $class => $props ) {
 			foreach ( $props as $prop => $value ) {
 				$r = new ReflectionProperty( $class, $prop );
-				$r->setAccessible( true );
+				if ( PHP_VERSION_ID < 80100 ) {
+					$r->setAccessible( true );
+				}
 				$r->setValue( null, $value );
 			}
 		}
@@ -62,7 +64,9 @@ namespace {
 
 	function tools(): array {
 		$r = new ReflectionProperty( '\SiteMcp\Catalog', 'tools' );
-		$r->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$r->setAccessible( true );
+		}
 		return $r->getValue();
 	}
 

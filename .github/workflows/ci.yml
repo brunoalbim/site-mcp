@@ -9,20 +9,16 @@ jobs:
   testes:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        php: ['7.4', '8.3']
+        # 7.4: piso do plugin (Requires PHP). 8.2: piso padrão dos temas da skill.
+        # 8.5: PHP mais novo, o mesmo do teste de hospedagem da skill.
+        php: ['7.4', '8.2', '8.5']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
-      - name: Sintaxe PHP
-        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
-      - name: Testes
-        run: |
-          php tests/oauth_util_test.php
-          php tests/oauth_flow_test.php
-          php tests/options_test.php
-          php tests/coexistencia_test.php
-          php tests/instrucoes_test.php
+      - name: Sintaxe e testes (reprova em Deprecated, Warning ou Notice)
+        run: sh tests/run.sh

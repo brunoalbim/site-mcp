@@ -47,7 +47,9 @@ namespace {
 
 	function set_static( string $class, string $prop, $value ): void {
 		$r = new ReflectionProperty( $class, $prop );
-		$r->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$r->setAccessible( true );
+		}
 		$r->setValue( null, $value );
 	}
 

@@ -45,7 +45,9 @@ namespace {
 			$GLOBALS['opts']['site_mcp_ferramentas'] = array( 'tools' => $tools, 'post_types' => array() );
 		}
 		$r = new ReflectionProperty( '\SiteMcp\Control', 'cache' );
-		$r->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$r->setAccessible( true );
+		}
 		$r->setValue( null, null );
 	}
 

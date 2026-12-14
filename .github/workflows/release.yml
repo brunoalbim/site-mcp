@@ -33,13 +33,7 @@ jobs:
           echo "versao=$versao" >> "$GITHUB_OUTPUT"
 
       - name: Testes
-        run: |
-          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
-          php tests/oauth_util_test.php
-          php tests/oauth_flow_test.php
-          php tests/options_test.php
-          php tests/coexistencia_test.php
-          php tests/instrucoes_test.php
+        run: sh tests/run.sh
 
       - name: Montar ZIP
         run: |

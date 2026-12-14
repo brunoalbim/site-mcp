@@ -1,6 +1,6 @@
 # WordPress de teste com MCP Adapter, Site MCP (este repositório), WP-CLI e o tema "mcp-teste".
 # Contexto de build: a raiz do repositório (o Coolify usa o diretório base como --project-directory).
-FROM wordpress:php8.3-apache
+FROM wordpress:php8.5-apache
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends unzip \
