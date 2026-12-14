@@ -31,7 +31,7 @@ final class Content {
 		return array(
 			'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache',
 			'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation',
-			'wp_font_family', 'wp_font_face', 'product', 'product_variation',
+			'wp_font_family', 'wp_font_face', 'product', 'product_variation', Guides::POST_TYPE,
 		);
 	}
 
@@ -335,7 +335,7 @@ add_action(
 			'listar-tipos-de-conteudo',
 			array(
 				'label'        => __( 'Listar tipos de conteúdo', 'site-mcp' ),
-				'description'  => __( 'Lista os tipos de conteúdo disponíveis (posts, páginas e CPTs), com suas taxonomias e campos personalizados editáveis. Use antes de criar ou editar conteúdo.', 'site-mcp' ),
+				'description'  => __( 'Lista os tipos de conteúdo disponíveis (posts, páginas e CPTs), com o que cada um é (description), as regras de preenchimento do site (instrucoes), os guias que se aplicam, as taxonomias e os campos personalizados editáveis. Use antes de criar ou editar conteúdo.', 'site-mcp' ),
 				'group'        => 'conteudo',
 				'readonly'     => true,
 				'idempotent'   => true,
@@ -358,9 +358,13 @@ add_action(
 								'hierarchical' => (bool) get_taxonomy( $taxonomy )->hierarchical,
 							);
 						}
+						$info    = Instructions::type_info( $name );
 						$types[] = array(
 							'name'         => $name,
 							'label'        => $object->label,
+							'description'  => $info['description'],
+							'instrucoes'   => $info['instrucoes'],
+							'guias'        => $info['guias'],
 							'hierarchical' => (bool) $object->hierarchical,
 							'can_publish'  => current_user_can( $object->cap->publish_posts ),
 							'supports'     => array_keys( get_all_post_type_supports( $name ) ),
@@ -460,7 +464,7 @@ add_action(
 			'criar-conteudo',
 			array(
 				'label'        => __( 'Criar conteúdo', 'site-mcp' ),
-				'description'  => __( 'Cria um post, página ou item de CPT. Salva como rascunho, a menos que outro status seja pedido e o usuário possa publicar.', 'site-mcp' ),
+				'description'  => __( 'Cria um post, página ou item de CPT. Salva como rascunho, a menos que outro status seja pedido e o usuário possa publicar. Antes, leia as regras do tipo em ler-instrucoes (com post_type).', 'site-mcp' ),
 				'group'        => 'conteudo',
 				'input_schema' => Util::schema(
 					array_merge(
@@ -502,7 +506,7 @@ add_action(
 			'atualizar-conteudo',
 			array(
 				'label'        => __( 'Atualizar conteúdo', 'site-mcp' ),
-				'description'  => __( 'Atualiza campos de um post, página ou item de CPT existente. Envie só os campos que mudam. Não exclui conteúdo.', 'site-mcp' ),
+				'description'  => __( 'Atualiza campos de um post, página ou item de CPT existente. Envie só os campos que mudam. Não exclui conteúdo. Antes, leia as regras do tipo em ler-instrucoes (com post_type).', 'site-mcp' ),
 				'group'        => 'conteudo',
 				'idempotent'   => true,
 				'input_schema' => Util::schema(

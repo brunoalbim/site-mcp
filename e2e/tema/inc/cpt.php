@@ -14,6 +14,7 @@ add_action(
 			'servico',
 			array(
 				'label'        => 'Serviços',
+				'description'  => 'Serviços de manutenção oferecidos pela empresa, um por item, com preço de referência. Aparecem na página Serviços e no rodapé.',
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => true,

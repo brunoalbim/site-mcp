@@ -7,6 +7,9 @@
  * (meta.mcp.public = false, mesmo que outro plugin, como o AI oficial, tente
  * expô-las), para que os interruptores do painel valham em um único lugar.
  *
+ * A descrição do servidor vira as instructions do initialize: o resumo das
+ * instruções e dos guias para a IA (Instructions::server_text()).
+ *
  * O servidor padrão do MCP Adapter (/wp-json/mcp/mcp-adapter-default-server)
  * fica desligado enquanto o Site MCP estiver ativo, salvo escolha contrária no
  * painel: é uma segunda porta, sem OAuth e sem os interruptores do painel, que
@@ -89,8 +92,7 @@ final class Server {
 			$config->route(),
 			/* translators: %s: nome do site. */
 			sprintf( __( '%s (MCP)', 'site-mcp' ), get_bloginfo( 'name' ) ?: $config->name ),
-			/* translators: %s: nome do site. */
-			sprintf( __( 'Ferramentas para gerenciar o conteúdo e as configurações do site %s.', 'site-mcp' ), get_bloginfo( 'name' ) ),
+			Instructions::server_text(), // Instructions do initialize (1.3.0+).
 			'' !== $config->version ? $config->version : '1.0.0',
 			array( ltrim( self::TRANSPORT, '\\' ) ),
 			class_exists( self::ERROR_HANDLER ) ? ltrim( self::ERROR_HANDLER, '\\' ) : null,

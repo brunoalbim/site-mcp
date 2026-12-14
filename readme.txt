@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: mcp-adapter
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,6 +19,7 @@ Conecta o site a assistentes de IA pelo Model Context Protocol. Quem conecta ent
 * Mídia, menus e WooCommerce.
 * Configurações globais e ferramentas próprias do site, ativadas pelo tema (docs/integracao-tema.md).
 * Usuários, plugins e tema somente em leitura.
+* Instruções e guias para a IA: do que o site trata, o que pode e o que não pode, o que é cada tipo de conteúdo e guias no formato de skill (sistema, tema e painel).
 * Painel em Configurações › Integração com IA (MCP) para ligar cada ferramenta e tipo de conteúdo, controlar o login OAuth e revogar conexões.
 * Login OAuth 2.1 próprio (CIMD, DCR, PKCE, rotação de refresh token).
 * Convive com o plugin AI oficial: desliga o servidor padrão do MCP Adapter e mantém um único servidor MCP no site.
@@ -33,6 +34,14 @@ Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com
 4. No claude.ai: Configurações › Conectores › Adicionar conector personalizado com https://<site>/wp-json/site-mcp/mcp.
 
 == Changelog ==
+
+= 1.3.0 =
+* Instruções para a IA: nova seção no painel com as instruções gerais do site (sobre o site, o que a IA pode e o que não pode fazer), a descrição e as regras de preenchimento de cada tipo de conteúdo e os guias.
+* Guias no formato de skill: nome, quando usar e texto lido sob demanda. Vêm do sistema (fluxo de conteúdo, mídia e menus e, quando o recurso existe, Configurações globais, WooCommerce e WP Site Lang), do tema (\SiteMcp\Guides::directory(), arquivos .md em inc/mcp-site/guias/) e do painel (com revisões). No mesmo slug vence o painel, depois o tema e o sistema.
+* As instructions do servidor (initialize) passam a levar o resumo das instruções e o índice dos guias, até 2.000 caracteres. O claude.ai e o Claude Code leem esse texto ao conectar.
+* Ferramentas novas: ler-instrucoes e ler-guia (leitura) e salvar-guia (começa desligada; manage_options; não altera guias do sistema nem do tema).
+* listar-tipos-de-conteudo devolve a description de cada tipo, as regras do painel e os guias que se aplicam.
+* Catalog::define() aceita a chave opcional default: false faz a ferramenta começar desligada no painel.
 
 = 1.2.0 =
 * Convivência com o plugin AI oficial (WordPress/ai): o servidor padrão do MCP Adapter (/wp-json/mcp/mcp-adapter-default-server) fica desligado enquanto o Site MCP estiver ativo. É uma segunda porta, só com senha de aplicativo e sem os interruptores do painel, que com o experimento Custom Abilities expõe abilities que excluem conteúdo, mídia e termos. Pode ser liberado no painel.

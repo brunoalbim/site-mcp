@@ -25,3 +25,4 @@ jobs:
           php tests/oauth_flow_test.php
           php tests/options_test.php
           php tests/coexistencia_test.php
+          php tests/instrucoes_test.php

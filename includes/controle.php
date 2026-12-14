@@ -36,6 +36,7 @@ final class Catalog {
 	 */
 	public static function groups(): array {
 		return array(
+			'instrucoes'    => __( 'Instruções para a IA', 'site-mcp' ),
 			'conteudo'      => __( 'Conteúdo', 'site-mcp' ),
 			'configuracoes' => __( 'Configurações globais', 'site-mcp' ),
 			'midia-menus'   => __( 'Mídia e menus', 'site-mcp' ),
@@ -51,7 +52,9 @@ final class Catalog {
 	 *
 	 * @param string $short Nome curto (letras minúsculas, números e hífen), ex.: consultar-agenda.
 	 * @param array  $spec  label, description, group, readonly, destructive, idempotent,
-	 *                      input_schema, output_schema, permission (callable), execute (callable).
+	 *                      input_schema, output_schema, permission (callable), execute (callable)
+	 *                      e, opcionalmente, default (1.3.0+): false faz a tool começar
+	 *                      desligada no painel até o admin ligar.
 	 */
 	public static function define( string $short, array $spec ): void {
 		if ( ! preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $short ) ) {
@@ -70,6 +73,7 @@ final class Catalog {
 				'readonly'      => false,
 				'destructive'   => false,
 				'idempotent'    => false,
+				'default'       => null,
 				'input_schema'  => array(
 					'type'                 => 'object',
 					'properties'           => array(),
@@ -145,7 +149,9 @@ final class Catalog {
 		self::load();
 		foreach ( self::$tools as $short => $spec ) {
 			$name = $config->ability( $short );
-			if ( ! Control::is_enabled( $name, ! empty( $spec['destructive'] ) ) ) {
+			$destructive = ! empty( $spec['destructive'] );
+			$default     = isset( $spec['default'] ) ? (bool) $spec['default'] : null;
+			if ( ! Control::is_enabled( $name, $destructive, $default ) ) {
 				continue;
 			}
 			$permission = $spec['permission'];
@@ -158,8 +164,8 @@ final class Catalog {
 					'input_schema'        => $spec['input_schema'],
 					'output_schema'       => $spec['output_schema'],
 					'execute_callback'    => $spec['execute'],
-					'permission_callback' => static function ( $input = null ) use ( $name, $permission ) {
-						if ( ! Config::get()->is_active() || ! Control::is_enabled( $name ) ) {
+					'permission_callback' => static function ( $input = null ) use ( $name, $permission, $destructive, $default ) {
+						if ( ! Config::get()->is_active() || ! Control::is_enabled( $name, $destructive, $default ) ) {
 							return new WP_Error( 'mcp_tool_disabled', __( 'Esta ferramenta está desativada no painel do site.', 'site-mcp' ), array( 'status' => 403 ) );
 						}
 						return call_user_func( $permission, is_array( $input ) ? $input : array() );
@@ -197,7 +203,7 @@ final class Catalog {
 				'group'       => isset( self::groups()[ $spec['group'] ] ) ? $spec['group'] : 'site',
 				'readonly'    => (bool) $spec['readonly'],
 				'destructive' => (bool) $spec['destructive'],
-				'default'     => null,
+				'default'     => isset( $spec['default'] ) ? (bool) $spec['default'] : null,
 				'source'      => 'site-mcp',
 			);
 		}

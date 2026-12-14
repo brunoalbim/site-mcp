@@ -125,6 +125,8 @@ final class Config {
 }
 
 require_once __DIR__ . '/controle.php';
+require_once __DIR__ . '/instrucoes.php';
+require_once __DIR__ . '/abilities-instrucoes.php';
 require_once __DIR__ . '/abilities-conteudo.php';
 require_once __DIR__ . '/abilities-opcoes.php';
 require_once __DIR__ . '/abilities-midia-menus.php';
@@ -137,6 +139,7 @@ require_once __DIR__ . '/painel.php';
 require_once __DIR__ . '/atualizador.php';
 
 Catalog::boot();
+Guides::boot();
 Server::boot();
 OAuth::boot();
 Authorization::boot();

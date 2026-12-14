@@ -2,7 +2,7 @@
 /**
  * Página Configurações › Integração com IA (MCP).
  *
- * Status do servidor, interruptor geral, painel de ferramentas (tools e tipos
+ * Status do servidor, interruptor geral, instruções e guias para a IA, painel de ferramentas (tools e tipos
  * de conteúdo), guias de conexão para qualquer cliente MCP (Codex, Claude,
  * Cursor, Gemini CLI, conectores web) e registro das alterações. Nenhuma
  * credencial é gravada pelo módulo: cada cliente usa uma senha de aplicativo
@@ -25,6 +25,7 @@ final class Panel {
 		add_action( 'admin_notices', array( __CLASS__, 'notice' ) );
 		add_action( 'admin_post_' . self::action( 'ativar' ), array( __CLASS__, 'handle_toggle' ) );
 		add_action( 'admin_post_' . self::action( 'ferramentas' ), array( __CLASS__, 'handle_tools' ) );
+		add_action( 'admin_post_' . self::action( 'instrucoes' ), array( __CLASS__, 'handle_instructions' ) );
 		add_action( 'admin_post_' . self::action( 'oauth' ), array( __CLASS__, 'handle_oauth' ) );
 		add_action( 'admin_post_' . self::action( 'servidor_padrao' ), array( __CLASS__, 'handle_default_server' ) );
 		add_action( 'admin_post_' . self::action( 'revogar' ), array( __CLASS__, 'handle_revoke' ) );
@@ -142,6 +143,35 @@ final class Panel {
 		exit;
 	}
 
+	public static function handle_instructions(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'instrucoes' ) );
+		$general = array();
+		foreach ( array_keys( Instructions::fields() ) as $key ) {
+			$general[ $key ] = isset( $_POST['geral'][ $key ] ) ? sanitize_textarea_field( wp_unslash( $_POST['geral'][ $key ] ) ) : '';
+		}
+		$posted = isset( $_POST['tipos'] ) && is_array( $_POST['tipos'] ) ? wp_unslash( $_POST['tipos'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Instructions::save() limpa cada campo.
+		$types  = array();
+		foreach ( Content::available() as $post_type ) {
+			if ( isset( $posted[ $post_type ] ) && is_array( $posted[ $post_type ] ) ) {
+				$types[ $post_type ] = array(
+					'descricao'  => isset( $posted[ $post_type ]['descricao'] ) ? sanitize_textarea_field( $posted[ $post_type ]['descricao'] ) : '',
+					'instrucoes' => isset( $posted[ $post_type ]['instrucoes'] ) ? sanitize_textarea_field( $posted[ $post_type ]['instrucoes'] ) : '',
+				);
+			}
+		}
+		$checked  = isset( $_POST['guias'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['guias'] ) ) ) : array();
+		$switches = array();
+		foreach ( array_keys( Guides::all() ) as $slug ) {
+			$switches[ $slug ] = in_array( $slug, $checked, true );
+		}
+		Instructions::save( $general, $types, $switches );
+		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) . '#instrucoes' );
+		exit;
+	}
+
 	public static function handle_oauth(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
@@ -226,6 +256,7 @@ final class Panel {
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Alterações salvas.', 'site-mcp' ) . '</p></div>';
 		}
 		self::render_status();
+		self::render_instructions();
 		self::render_tools();
 		self::render_oauth();
 		self::render_guides();
@@ -353,6 +384,112 @@ final class Panel {
 			submit_button( __( 'Ligar servidor MCP', 'site-mcp' ), 'primary', 'submit', false );
 		}
 		echo '</p></form>';
+	}
+
+	private static function render_instructions(): void {
+		$general = Instructions::general();
+		echo '<h2 id="instrucoes">' . esc_html__( 'Instruções para a IA', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'O contexto do site que o assistente recebe ao conectar: do que o site trata, o que pode e o que não pode fazer, o que é cada tipo de conteúdo e os guias de cada assunto. O claude.ai e o Claude Code leem o resumo sozinhos; nos demais clientes, a IA lê pela ferramenta ler-instrucoes. Escreva em texto puro. Quem conecta com um usuário Editor ou superior vê este texto: não coloque senhas nem dados pessoais.', 'site-mcp' ) . '</p>';
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( 'instrucoes' ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'instrucoes' ) ) . '">';
+		$hints = array(
+			'sobre'    => __( 'Ex.: Site institucional da Clínica X, de fisioterapia em Goiânia. Público: pacientes adultos. Tom de voz: acolhedor, sem jargão.', 'site-mcp' ),
+			'pode'     => __( 'Ex.: Criar e editar posts do blog como rascunho; atualizar horários e telefones nas Configurações globais.', 'site-mcp' ),
+			'nao_pode' => __( 'Ex.: Publicar sem aprovação; prometer resultados de tratamento; mudar preços; alterar a página de Política de Privacidade.', 'site-mcp' ),
+		);
+		echo '<table class="form-table" role="presentation"><tbody>';
+		foreach ( Instructions::fields() as $key => $label ) {
+			printf(
+				'<tr><th scope="row"><label for="mcp-geral-%1$s">%2$s</label></th><td><textarea id="mcp-geral-%1$s" name="geral[%1$s]" rows="4" class="large-text" maxlength="%3$d">%4$s</textarea><p class="description">%5$s</p></td></tr>',
+				esc_attr( $key ),
+				esc_html( $label ),
+				(int) Instructions::MAX_FIELD,
+				esc_textarea( $general[ $key ] ),
+				esc_html( $hints[ $key ] )
+			);
+		}
+		echo '</tbody></table>';
+
+		echo '<h3>' . esc_html__( 'Tipos de conteúdo', 'site-mcp' ) . '</h3>';
+		echo '<p>' . esc_html__( 'O que é cada tipo e como preencher. A descrição vem do tema (argumento description do register_post_type); escreva aqui para substituí-la.', 'site-mcp' ) . '</p>';
+		echo '<table class="widefat striped"><thead><tr><th style="width:14em">' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'O que é e para que serve', 'site-mcp' ) . '</th><th>' . esc_html__( 'Regras de preenchimento', 'site-mcp' ) . '</th></tr></thead><tbody>';
+		$overrides = Instructions::type_overrides();
+		foreach ( Content::available() as $post_type ) {
+			$object   = get_post_type_object( $post_type );
+			$native   = $object && is_string( $object->description ) ? trim( $object->description ) : '';
+			$override = isset( $overrides[ $post_type ] ) ? $overrides[ $post_type ] : array(
+				'descricao'  => '',
+				'instrucoes' => '',
+			);
+			printf(
+				'<tr><td><strong>%1$s</strong><br><code>%2$s</code></td><td><textarea name="tipos[%2$s][descricao]" rows="3" class="large-text" placeholder="%3$s" aria-label="%4$s">%5$s</textarea>%6$s</td><td><textarea name="tipos[%2$s][instrucoes]" rows="3" class="large-text" aria-label="%7$s" placeholder="%8$s">%9$s</textarea></td></tr>',
+				esc_html( $object ? $object->label : $post_type ),
+				esc_attr( $post_type ),
+				esc_attr( '' !== $native ? $native : __( 'Sem descrição no tema.', 'site-mcp' ) ),
+				/* translators: %s: tipo de conteúdo. */
+				esc_attr( sprintf( __( 'Descrição de %s', 'site-mcp' ), $post_type ) ),
+				esc_textarea( $override['descricao'] ),
+				'' !== $native ? '<p class="description">' . esc_html__( 'Do tema:', 'site-mcp' ) . ' ' . esc_html( $native ) . '</p>' : '',
+				/* translators: %s: tipo de conteúdo. */
+				esc_attr( sprintf( __( 'Regras de %s', 'site-mcp' ), $post_type ) ),
+				esc_attr__( 'Ex.: Título com o nome do serviço; resumo com até 160 caracteres; sempre com imagem destacada.', 'site-mcp' ),
+				esc_textarea( $override['instrucoes'] )
+			);
+		}
+		echo '</tbody></table>';
+
+		$guides  = Guides::all();
+		$origins = array(
+			'sistema' => __( 'Sistema', 'site-mcp' ),
+			'plugin'  => __( 'Plugin', 'site-mcp' ),
+			'tema'    => __( 'Tema', 'site-mcp' ),
+			'painel'  => __( 'Painel', 'site-mcp' ),
+		);
+		echo '<h3>' . esc_html__( 'Guias', 'site-mcp' ) . '</h3>';
+		echo '<p>' . esc_html__( 'Textos no formato de skill: a IA vê o nome e quando usar cada um, e abre o texto completo pela ferramenta ler-guia quando o pedido for sobre aquele assunto. Os de sistema vêm com este plugin e os de tema vêm do código do tema; os do painel são do projeto e continuam se o tema mudar.', 'site-mcp' ) . ' ';
+		printf(
+			'<a class="button" href="%1$s">%2$s</a> <a href="%3$s">%4$s</a></p>',
+			esc_url( admin_url( 'post-new.php?post_type=' . Guides::POST_TYPE ) ),
+			esc_html__( 'Novo guia', 'site-mcp' ),
+			esc_url( admin_url( 'edit.php?post_type=' . Guides::POST_TYPE ) ),
+			esc_html__( 'Ver guias do painel (inclusive rascunhos e lixeira)', 'site-mcp' )
+		);
+		if ( $guides ) {
+			echo '<table class="widefat striped"><thead><tr><th style="width:3em">' . esc_html__( 'Ativo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Guia', 'site-mcp' ) . '</th><th>' . esc_html__( 'Origem', 'site-mcp' ) . '</th><th>' . esc_html__( 'Quando usar', 'site-mcp' ) . '</th></tr></thead><tbody>';
+			foreach ( $guides as $slug => $guide ) {
+				$id     = 'mcp-guia-' . $slug;
+				$action = $guide['editable']
+					? ' <a href="' . esc_url( (string) get_edit_post_link( $guide['id'], 'raw' ) ) . '">' . esc_html__( 'Editar', 'site-mcp' ) . '</a>'
+					: '<details><summary>' . esc_html__( 'Ver texto', 'site-mcp' ) . '</summary><pre style="white-space:pre-wrap;max-height:20em;overflow:auto">' . esc_html( $guide['body'] ) . '</pre></details>';
+				printf(
+					'<tr><td><input type="checkbox" id="%1$s" name="guias[%2$s]" value="1" %3$s></td><td><label for="%1$s"><strong>%4$s</strong></label><br><code>%2$s</code>%5$s</td><td>%6$s%7$s</td><td>%8$s%9$s</td></tr>',
+					esc_attr( $id ),
+					esc_attr( $slug ),
+					checked( $guide['enabled'], true, false ),
+					esc_html( $guide['title'] ),
+					$action, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- montado com escape acima.
+					esc_html( $origins[ $guide['origin'] ] ),
+					/* translators: %s: origem substituída. */
+					isset( $guide['replaces'] ) ? '<br><em>' . esc_html( sprintf( __( 'substitui o do %s', 'site-mcp' ), strtolower( $origins[ $guide['replaces'] ] ) ) ) . '</em>' : '',
+					esc_html( $guide['description'] ),
+					$guide['post_types'] ? '<br><em>' . esc_html( implode( ', ', $guide['post_types'] ) ) . '</em>' : ''
+				);
+			}
+			echo '</tbody></table>';
+		}
+
+		$preview = Instructions::server_text();
+		echo '<h3>' . esc_html__( 'Prévia do que a IA recebe ao conectar', 'site-mcp' ) . '</h3>';
+		printf(
+			'<p class="description">%s</p>',
+			/* translators: 1: caracteres usados, 2: limite. */
+			esc_html( sprintf( __( '%1$d de %2$d caracteres. O que passar do limite é cortado: a IA lê o restante pela ferramenta ler-instrucoes. Salve para atualizar a prévia.', 'site-mcp' ), mb_strlen( $preview ), Instructions::LIMIT ) )
+		);
+		echo self::code( $preview ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- code() escapa.
+		submit_button( __( 'Salvar instruções', 'site-mcp' ) );
+		echo '</form>';
 	}
 
 	private static function render_tools(): void {

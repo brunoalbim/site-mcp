@@ -41,6 +41,7 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 | Mídia e menus | `listar-midia`, `enviar-midia-por-url`, `listar-menus`, `salvar-item-menu` | `upload_files`, `edit_theme_options` |
 | WooCommerce | abilities nativas `woocommerce/*` (produtos e pedidos) | as do WooCommerce |
 | Administração (somente leitura) | `listar-usuarios`, `listar-plugins`, `info-tema`, `info-site` e as abilities de leitura `core/*` | `list_users`, `activate_plugins`, `switch_themes`, `manage_options` |
+| Instruções para a IA | `ler-instrucoes`, `ler-guia` e `salvar-guia` (começa desligada) | `edit_posts`; `manage_options` para salvar |
 
 - **Qualquer tipo de conteúdo.** Posts, páginas e todo CPT público ou com tela no painel entram sem código extra, e cada tipo pode ser ligado ou desligado no painel. A exposição no MCP não depende de `show_in_rest`.
 - **Campos personalizados.** São os campos registrados com `register_post_meta( …, array( 'show_in_rest' => true ) )`, mais os liberados pelo filtro `site_mcp_meta_keys`.
@@ -49,9 +50,20 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 - **WooCommerce.** As ferramentas que excluem dados começam desligadas.
 - **Configurações globais só com o tema.** As duas ferramentas existem apenas quando o tema chama `\SiteMcp\Options::register()` com a option da tela de configurações dele. Sem isso, o painel mostra um aviso.
 
+## Instruções e guias para a IA
+
+Cada site leva para o assistente o próprio contexto, como uma skill do projeto:
+
+- **Instruções gerais**, escritas no painel: do que o site trata, o que a IA pode e o que não pode fazer.
+- **Tipos de conteúdo:** o que cada CPT é e para que serve (a `description` do `register_post_type()`, que o painel pode substituir) e as regras de preenchimento.
+- **Guias** com nome, quando usar e o texto do assunto. Os de **sistema** vêm com o plugin (fluxo de conteúdo, mídia e menus, e, quando o recurso existe, Configurações globais, WooCommerce e WP Site Lang). Os do **tema** ficam em `inc/mcp-site/guias/*.md`. Os do **painel** são do projeto e continuam se o tema mudar. No mesmo slug, vence o painel, depois o tema e o sistema.
+
+O resumo (até 2.000 caracteres) vai nas *instructions* do servidor, que o claude.ai e o Claude Code leem ao conectar. O conteúdo completo vem por `ler-instrucoes` e `ler-guia`, em qualquer cliente. `salvar-guia` deixa a IA registrar uma regra do projeto a pedido do usuário: começa desligada e só administradores a usam. Detalhes na [seção 7 do contrato](docs/integracao-tema.md#7-instruções-e-guias-para-a-ia-130).
+
 ## Painel: Configurações › Integração com IA (MCP)
 
 - **Status:** WordPress, MCP Adapter, HTTPS, links permanentes, senhas de aplicativo, endpoint, servidor padrão do MCP Adapter e plugin AI oficial.
+- **Instruções para a IA:** instruções gerais, descrição e regras por tipo de conteúdo, guias (ligar, desligar, criar e editar) e a prévia do que a IA recebe ao conectar.
 - **Ferramentas:** um interruptor por ferramenta e por tipo de conteúdo. Uma ferramenta desligada sai do servidor e é recusada se for chamada diretamente.
 - **Login OAuth:** ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
 - **Conexões autorizadas:** com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil.
@@ -88,12 +100,13 @@ Resumo:
 - **O tema soma as ferramentas dele** em `inc/mcp-site/`, um arquivo por ferramenta, dentro do action `site_mcp_define`.
 - **Configurações globais:** `inc/mcp-site/configuracoes-globais.php` chama `\SiteMcp\Options::register( 'meu_tema_options', array( 'fields' => …, 'sanitize' => … ) )`. As regras de segurança ficam no plugin.
 - **Ferramentas próprias:** `\SiteMcp\Catalog::define( 'consultar-agenda', array( … ) )`, sempre protegidas por `class_exists( '\SiteMcp\Catalog' )`.
+- **Instruções e guias (1.3.0+):** `description` em todo CPT e guias técnicos em `inc/mcp-site/guias/*.md`, carregados por `\SiteMcp\Guides::directory()`.
 
 ## Desenvolvimento
 
-- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php`, `php tests/options_test.php` e `php tests/coexistencia_test.php`. O CI roda em PHP 7.4 e 8.3.
+- Testes: `php tests/oauth_util_test.php`, `php tests/oauth_flow_test.php`, `php tests/options_test.php`, `php tests/coexistencia_test.php` e `php tests/instrucoes_test.php`. O CI roda em PHP 7.4 e 8.3.
 - **Release:** subir a `Version:` em `site-mcp.php` e enviar para a `main`. O workflow cria a tag `vX.Y.Z` e o release com `site-mcp.zip`.
-- **Ambiente ponta a ponta:** `e2e/` tem um Docker Compose com WordPress, MariaDB, MCP Adapter, este plugin e um tema de teste com uma ferramenta própria. Roda no Coolify com o build pack Docker Compose, `docker_compose_location` `/e2e/docker-compose.yml`. Para rodar localmente:
+- **Ambiente ponta a ponta:** `e2e/` tem um Docker Compose com WordPress, MariaDB, MCP Adapter, este plugin e um tema de teste com uma ferramenta própria, um CPT com descrição e um guia do tema. Roda no Coolify com o build pack Docker Compose, `docker_compose_location` `/e2e/docker-compose.yml`. Para rodar localmente:
 
 ```bash
 docker compose --project-directory . -f e2e/docker-compose.yml up --build

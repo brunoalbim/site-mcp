@@ -3,7 +3,8 @@
  * Remove os dados do Site MCP ao excluir o plugin.
  *
  * Apaga estado, ferramentas, registro, configurações do OAuth, clientes,
- * conexões autorizadas e caches. Não toca em conteúdo, mídia ou opções do
+ * conexões autorizadas, caches, instruções para a IA e os guias escritos no
+ * painel (CPT site_mcp_guia, com as revisões). Não toca em conteúdo, mídia ou opções do
  * tema: as ferramentas só os editavam.
  *
  * @package SiteMcp
@@ -22,3 +23,10 @@ foreach ( (array) $names as $name ) {
 	delete_option( $name );
 }
 delete_site_transient( 'site_mcp_release' );
+
+// Guias escritos no painel; wp_delete_post() leva junto revisões e metadados.
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$guides = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s", 'site_mcp_guia' ) );
+foreach ( (array) $guides as $guide_id ) {
+	wp_delete_post( (int) $guide_id, true );
+}

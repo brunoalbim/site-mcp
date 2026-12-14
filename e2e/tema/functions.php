@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/inc/opcoes.php';
 require_once __DIR__ . '/inc/cpt.php';
 
-// Ferramentas do site para o Site MCP (Configurações globais e próprias).
+// Ferramentas e guias do site para o Site MCP (Configurações globais, próprias e inc/mcp-site/guias/).
 foreach ( glob( __DIR__ . '/inc/mcp-site/*.php' ) as $mcp_teste_file ) {
 	require_once $mcp_teste_file;
 }

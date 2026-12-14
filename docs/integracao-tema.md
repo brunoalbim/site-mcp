@@ -2,7 +2,7 @@
 
 **Contrato v2 · Site MCP 1.1.0 ou mais novo**
 
-Este documento é a fonte de verdade de como um tema (ou um plugin do site) se conecta ao Site MCP. A skill `desenvolvimento-sites-wordpress` mantém um espelho em `skills/desenvolvimento-sites-wordpress/references/servidor-mcp-tema.md`, no repositório `brunoalbim/skills-build-websites-ai`. Ao mudar o contrato, siga a seção [Sincronização com a skill](#9-sincronização-com-a-skill).
+Este documento é a fonte de verdade de como um tema (ou um plugin do site) se conecta ao Site MCP. A skill `desenvolvimento-sites-wordpress` mantém um espelho em `skills/desenvolvimento-sites-wordpress/references/servidor-mcp-tema.md`, no repositório `brunoalbim/skills-build-websites-ai`. Ao mudar o contrato, siga a seção [Sincronização com a skill](#10-sincronização-com-a-skill).
 
 ## Visão geral
 
@@ -25,6 +25,7 @@ Trocar de tema mantém o servidor, as conexões OAuth e as ferramentas genérica
 | Mídia e menus | `listar-midia`, `enviar-midia-por-url`, `listar-menus`, `salvar-item-menu` | `upload_files`, `edit_theme_options` |
 | WooCommerce | abilities nativas `woocommerce/*` | as do WooCommerce |
 | Administração (só leitura) | `listar-usuarios`, `listar-plugins`, `info-tema`, `info-site` e as abilities de leitura `core/*` | `list_users`, `activate_plugins`, `switch_themes`, `manage_options` |
+| Instruções para a IA (1.3.0+) | `ler-instrucoes`, `ler-guia` e `salvar-guia` (começa desligada) | `edit_posts`; `manage_options` para salvar |
 
 As abilities ficam registradas como `site-mcp/<nome-curto>`. Cada ferramenta pode ser ligada ou desligada em **Configurações › Integração com IA (MCP)**. Não existe ferramenta de exclusão, nem escrita em usuários, plugins ou tema.
 
@@ -36,6 +37,7 @@ As ferramentas de conteúdo recebem o parâmetro `post_type`. Todo tipo **públi
 - Cada tipo pode ser ligado ou desligado no painel.
 - Taxonomias do tipo saem por `listar-termos` e `criar-termo`.
 - O filtro `site_mcp_post_types` (`string[] $names`) acrescenta ou remove tipos, para casos raros.
+- Escreva no `description` do `register_post_type()` o que o tipo é e para que serve (1.3.0+). A IA recebe esse texto em `listar-tipos-de-conteudo`, em `ler-instrucoes` e no resumo do servidor; o painel pode substituí-lo. Ver a [seção 7](#7-instruções-e-guias-para-a-ia-130).
 
 ## 3. Campos personalizados
 
@@ -215,6 +217,7 @@ add_action(
 | `readonly` | `false` | `true` se só lê. |
 | `destructive` | `false` | `true` se apaga ou sobrescreve sem volta. Começa **desligada** no painel. |
 | `idempotent` | `false` | `true` se repetir a chamada não muda o resultado. |
+| `default` | — | (1.3.0+, opcional) `false` faz a ferramenta começar desligada no painel até o admin ligar, sem marcá-la como destrutiva. |
 | `input_schema` | objeto vazio | JSON Schema da entrada. Use `\SiteMcp\Util::schema( $properties, $required )`. |
 | `output_schema` | `{type: object}` | JSON Schema da saída (opcional). |
 | `permission` | — | **Obrigatório.** Callable que recebe `array $input` e devolve `bool` ou `WP_Error`. Sempre com uma capability real, nunca `__return_true`. |
@@ -244,13 +247,83 @@ O plugin só registra a ability com o servidor ligado e a ferramenta ativa no pa
 
 Todas respeitam os interruptores do painel.
 
-## 7. Referência
+## 7. Instruções e guias para a IA (1.3.0+)
+
+O servidor leva para o assistente o contexto do site, em três camadas:
+
+| Camada | Onde fica | Quem escreve |
+|---|---|---|
+| Instruções gerais: do que o site trata, o que a IA pode e o que não pode fazer | Painel (Configurações › Integração com IA (MCP) › Instruções para a IA) | O cliente ou a agência, no site em produção |
+| O que é cada tipo de conteúdo e as regras de preenchimento | `description` do `register_post_type()` (tema) e, por cima, o painel | Tema (descrição) e painel (descrição substituta e regras) |
+| Guias no formato de skill: nome, quando usar e o texto do assunto | Sistema (vêm com o plugin), tema ou plugin (arquivos `.md`) e painel | Plugin, tema e admin |
+
+Como a IA recebe:
+
+- As **instructions** do servidor, enviadas no `initialize`, levam um resumo de até 2.000 caracteres: a regra de chamar `ler-instrucoes` antes de criar ou alterar conteúdo, as instruções gerais, o índice dos guias e os tipos com descrição. O claude.ai e o Claude Code leem esse texto sozinhos.
+- `ler-instrucoes` (com `post_type` opcional) devolve tudo, e `ler-guia` devolve o texto de um guia. É assim que clientes que ignoram as instructions recebem o mesmo contexto.
+- `salvar-guia` cria ou atualiza guias do painel a pedido do usuário. Começa desligada, exige `manage_options` e recusa os slugs de guias de sistema, plugin ou tema.
+
+### 7.1 Guias do tema
+
+Guias técnicos do projeto (como cadastrar um CPT, regras de uma seção, padrões de texto) ficam versionados com o tema em `inc/mcp-site/guias/<slug>.md`, carregados por um arquivo de integração como os demais. O glob de `*.php` do `functions.php` não carrega os `.md`.
+
+```php
+<?php
+// inc/mcp-site/guias.php
+defined( 'ABSPATH' ) || exit;
+
+add_action(
+	'site_mcp_define',
+	static function () {
+		if ( ! method_exists( '\SiteMcp\Guides', 'directory' ) ) {
+			return; // Site MCP ausente ou anterior à 1.3.0.
+		}
+		\SiteMcp\Guides::directory( __DIR__ . '/guias' );
+	}
+);
+```
+
+```markdown
+---
+nome: Cadastro de serviços
+descricao: Como cadastrar e editar serviços (CPT servico). Use antes de criar ou alterar um serviço.
+tipos: servico
+---
+# Cadastro de serviços
+
+- Título: o nome do serviço…
+```
+
+| Campo | Regra |
+|---|---|
+| Nome do arquivo | É o slug do guia: minúsculas, números e hífen, até 64 caracteres. |
+| `descricao` | **Obrigatória.** Uma frase dizendo em que pedidos abrir o guia, até 300 caracteres. Vai para o resumo do servidor. |
+| `nome` | Título. Padrão: o slug. |
+| `tipos` | Opcional: tipos de conteúdo a que o guia se aplica, separados por vírgula. Sem ele, vale para o site todo. |
+| Corpo | Markdown, até 20.000 caracteres. Não pode ficar vazio. |
+
+Arquivo inválido é ignorado e aparece como `_doing_it_wrong`. Pastas registradas de dentro do tema têm origem `tema`, e as de fora, `plugin`. No mesmo slug, vence o painel, depois o tema, o plugin e o sistema: assim o cliente pode substituir um guia do tema sem mexer no código.
+
+### 7.2 O que fica no tema e o que fica no painel
+
+- **Tema:** a `description` de cada CPT e os guias técnicos, que mudam junto com o código.
+- **Painel:** as instruções gerais (sobre o site, o que pode e o que não pode), as regras de preenchimento por tipo e os guias do negócio. Ficam no banco e continuam se o tema mudar.
+
+A skill de desenvolvimento propõe o texto das instruções gerais no resumo da entrega, e o admin o cola no painel.
+
+### 7.3 Segurança
+
+- Só administradores escrevem instruções e guias. O texto é puro: nada nele é executado.
+- Texto de posts, comentários ou campos nunca entra nas instruções.
+- Quem conecta com Editor ou superior lê as instruções: não coloque senhas nem dados pessoais nelas.
+
+## 8. Referência
 
 ### Actions e filtros
 
 | Hook | Tipo | Quando |
 |---|---|---|
-| `site_mcp_define` | action | Em `init`, prioridade 1. É o único lugar para chamar `Catalog::define()` e `Options::register()`. |
+| `site_mcp_define` | action | Em `init`, prioridade 1. É o único lugar para chamar `Catalog::define()`, `Options::register()` e `Guides::directory()`. |
 | `site_mcp_post_types` | filtro | Lista de tipos de conteúdo expostos. |
 | `site_mcp_meta_keys` | filtro | Campos personalizados por tipo. |
 | `site_mcp_abilities` | filtro | Abilities extras, só os nomes. |
@@ -263,6 +336,7 @@ Todas respeitam os interruptores do painel.
 | `\SiteMcp\Catalog` | `define()` | 1.0.0 |
 | `\SiteMcp\Options` | `register()`, `is_registered()` | 1.1.0 |
 | `\SiteMcp\Util` | `schema()`, `error()`, `int()`, `str()` | 1.0.0 |
+| `\SiteMcp\Guides` | `directory()` | 1.3.0 |
 
 As demais classes e métodos são internos e podem mudar sem aviso.
 
@@ -270,7 +344,7 @@ As demais classes e métodos são internos e podem mudar sem aviso.
 
 Os filtros `site_mcp_option_name`, `site_mcp_option_fields` e `site_mcp_option_sanitize` foram substituídos por `Options::register()`.
 
-## 8. Checklist do tema
+## 9. Checklist do tema
 
 - [ ] Nenhum código do servidor MCP no tema, nem um `inc/servidor-mcp/` antigo.
 - [ ] `functions.php` carrega `inc/mcp-site/*.php`.
@@ -283,9 +357,11 @@ Os filtros `site_mcp_option_name`, `site_mcp_option_fields` e `site_mcp_option_s
   - tem `permission` com uma capability real;
   - tem as anotações corretas.
 - [ ] Os CPTs que a IA vai editar têm `public` ou `show_ui`, e seus campos personalizados estão em `register_post_meta( … 'show_in_rest' => true )`.
+- [ ] Todo CPT tem `description` dizendo o que é e para que serve (1.3.0+).
+- [ ] Guias técnicos em `inc/mcp-site/guias/*.md`, com `descricao` no frontmatter, carregados por `Guides::directory()` protegido por `method_exists` (1.3.0+).
 - [ ] Nenhuma senha de aplicativo, token ou header `Basic` no repositório.
 
-## 9. Sincronização com a skill
+## 10. Sincronização com a skill
 
 | Lado | Arquivo |
 |---|---|
