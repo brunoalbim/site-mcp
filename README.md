@@ -58,16 +58,28 @@ Cada site leva para o assistente o próprio contexto, como uma skill do projeto:
 - **Tipos de conteúdo:** o que cada CPT é e para que serve (a `description` do `register_post_type()`, que o painel pode substituir) e as regras de preenchimento.
 - **Guias** com nome, quando usar e o texto do assunto. Os de **sistema** vêm com o plugin (fluxo de conteúdo, mídia e menus, e, quando o recurso existe, Configurações globais, WooCommerce e WP Site Lang). Os do **tema** ficam em `inc/mcp-site/guias/*.md`. Os do **painel** são do projeto e continuam se o tema mudar. No mesmo slug, vence o painel, depois o tema e o sistema.
 
-O resumo (até 2.000 caracteres) vai nas *instructions* do servidor, que o claude.ai e o Claude Code leem ao conectar. O conteúdo completo vem por `ler-instrucoes` e `ler-guia`, em qualquer cliente. `salvar-guia` deixa a IA registrar uma regra do projeto a pedido do usuário: começa desligada e só administradores a usam. Detalhes na [seção 7 do contrato](docs/integracao-tema.md#7-instruções-e-guias-para-a-ia-130).
+O resumo (até 2.000 caracteres) vai nas *instructions* do servidor, que o claude.ai e o Claude Code leem ao conectar. O conteúdo completo vem por `ler-instrucoes` e `ler-guia`, em qualquer cliente. `salvar-guia` deixa a IA registrar uma regra do projeto a pedido do usuário: começa desligada e só administradores a usam.
+
+Desde a 1.4.0, quem usa o assistente também pode escolher o contexto por conta própria, nos clientes que mostram essas opções (no Claude Code, `@` e `/`):
+
+- **Recursos** para anexar: `site-mcp://instrucoes` e `site-mcp://guias/<slug>`, um por guia ativo.
+- **Prompts:** `novo-conteudo` (`tipo`), `revisar-conteudo` (`id`) e `guia` (`slug`).
+
+Os dois seguem os interruptores das ferramentas correspondentes e pedem o MCP Adapter 0.5.0 ou superior. Detalhes na [seção 7 do contrato](docs/integracao-tema.md#7-instruções-e-guias-para-a-ia-130).
 
 ## Painel: Configurações › Integração com IA (MCP)
 
-- **Status:** WordPress, MCP Adapter, HTTPS, links permanentes, senhas de aplicativo, endpoint, servidor padrão do MCP Adapter e plugin AI oficial.
-- **Instruções para a IA:** instruções gerais, descrição e regras por tipo de conteúdo, guias (ligar, desligar, criar e editar) e a prévia do que a IA recebe ao conectar.
-- **Ferramentas:** um interruptor por ferramenta e por tipo de conteúdo. Uma ferramenta desligada sai do servidor e é recusada se for chamada diretamente.
-- **Login OAuth:** ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
-- **Conexões autorizadas:** com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil.
-- **Guias de conexão e registro das alterações.**
+Uma aba por assunto, com os componentes nativos do WordPress:
+
+- **Geral:** liga e desliga o servidor e mostra o status de WordPress, MCP Adapter, HTTPS, links permanentes, senhas de aplicativo, endpoint, servidor padrão do MCP Adapter e plugin AI oficial.
+- **Instruções:** instruções gerais, descrição e regras por tipo de conteúdo e a prévia do que a IA recebe ao conectar.
+- **Guias:** ligar, desligar, criar e editar guias, e os prompts e recursos disponíveis.
+- **Ferramentas:** um interruptor por ferramenta, separadas por grupo, e por tipo de conteúdo. Uma ferramenta desligada sai do servidor e é recusada se for chamada diretamente.
+- **Conexões:**
+  - como conectar cada assistente;
+  - conexões autorizadas, com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil;
+  - login OAuth: ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
+- **Registro** das alterações.
 
 ## Convivência com o plugin AI oficial e o MCP Adapter
 

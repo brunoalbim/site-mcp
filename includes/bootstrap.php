@@ -126,6 +126,7 @@ final class Config {
 
 require_once __DIR__ . '/controle.php';
 require_once __DIR__ . '/instrucoes.php';
+require_once __DIR__ . '/contexto.php';
 require_once __DIR__ . '/abilities-instrucoes.php';
 require_once __DIR__ . '/abilities-conteudo.php';
 require_once __DIR__ . '/abilities-opcoes.php';

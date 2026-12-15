@@ -253,7 +253,7 @@ O servidor leva para o assistente o contexto do site, em três camadas:
 
 | Camada | Onde fica | Quem escreve |
 |---|---|---|
-| Instruções gerais: do que o site trata, o que a IA pode e o que não pode fazer | Painel (Configurações › Integração com IA (MCP) › Instruções para a IA) | O cliente ou a agência, no site em produção |
+| Instruções gerais: do que o site trata, o que a IA pode e o que não pode fazer | Painel (Configurações › Integração com IA (MCP) › aba Instruções) | O cliente ou a agência, no site em produção |
 | O que é cada tipo de conteúdo e as regras de preenchimento | `description` do `register_post_type()` (tema) e, por cima, o painel | Tema (descrição) e painel (descrição substituta e regras) |
 | Guias no formato de skill: nome, quando usar e o texto do assunto | Sistema (vêm com o plugin), tema ou plugin (arquivos `.md`) e painel | Plugin, tema e admin |
 
@@ -262,6 +262,10 @@ Como a IA recebe:
 - As **instructions** do servidor, enviadas no `initialize`, levam um resumo de até 2.000 caracteres: a regra de chamar `ler-instrucoes` antes de criar ou alterar conteúdo, as instruções gerais, o índice dos guias e os tipos com descrição. O claude.ai e o Claude Code leem esse texto sozinhos.
 - `ler-instrucoes` (com `post_type` opcional) devolve tudo, e `ler-guia` devolve o texto de um guia. É assim que clientes que ignoram as instructions recebem o mesmo contexto.
 - `salvar-guia` cria ou atualiza guias do painel a pedido do usuário. Começa desligada, exige `manage_options` e recusa os slugs de guias de sistema, plugin ou tema.
+- **Recursos** (1.4.0+): `site-mcp://instrucoes` e `site-mcp://guias/<slug>`, um por guia ativo, para a pessoa anexar à conversa.
+- **Prompts** (1.4.0+): `novo-conteudo` (`tipo`), `revisar-conteudo` (`id`) e `guia` (`slug`). Os dois primeiros levam as instruções do tipo e o texto completo dos guias com aquele tipo em `tipos`; os guias do site todo entram só no índice.
+
+Recursos e prompts não pedem nada do tema: usam a `description` dos CPTs e os guias já registrados. Seguem os interruptores das ferramentas que usam e aparecem só nos clientes que mostram essas opções. Por isso as ferramentas continuam sendo o caminho principal.
 
 ### 7.1 Guias do tema
 
@@ -315,6 +319,7 @@ A skill de desenvolvimento propõe o texto das instruções gerais no resumo da 
 
 - Só administradores escrevem instruções e guias. O texto é puro: nada nele é executado.
 - Texto de posts, comentários ou campos nunca entra nas instruções.
+- O prompt `revisar-conteudo` leva só o ID: a IA lê o texto do post pela ferramenta, como dado.
 - Quem conecta com Editor ou superior lê as instruções: não coloque senhas nem dados pessoais nelas.
 
 ## 8. Referência

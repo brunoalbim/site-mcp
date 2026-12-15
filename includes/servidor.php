@@ -98,8 +98,8 @@ final class Server {
 			class_exists( self::ERROR_HANDLER ) ? ltrim( self::ERROR_HANDLER, '\\' ) : null,
 			class_exists( self::OBSERVABILITY ) ? ltrim( self::OBSERVABILITY, '\\' ) : null,
 			Catalog::server_abilities(),
-			array(),
-			array(),
+			Context::resources(), // Instruções e guias para anexar (1.4.0+).
+			Context::prompts(),
 			array( __CLASS__, 'transport_permission' )
 		);
 

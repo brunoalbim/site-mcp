@@ -2,10 +2,10 @@
 Contributors: brunoalbim
 Tags: mcp, ai, claude, oauth, abilities
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: mcp-adapter
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,6 +20,7 @@ Conecta o site a assistentes de IA pelo Model Context Protocol. Quem conecta ent
 * Configurações globais e ferramentas próprias do site, ativadas pelo tema (docs/integracao-tema.md).
 * Usuários, plugins e tema somente em leitura.
 * Instruções e guias para a IA: do que o site trata, o que pode e o que não pode, o que é cada tipo de conteúdo e guias no formato de skill (sistema, tema e painel).
+* As instruções e os guias também como recursos para anexar à conversa e como prompts prontos, nos assistentes que mostram essas opções.
 * Painel em Configurações › Integração com IA (MCP) para ligar cada ferramenta e tipo de conteúdo, controlar o login OAuth e revogar conexões.
 * Login OAuth 2.1 próprio (CIMD, DCR, PKCE, rotação de refresh token).
 * Convive com o plugin AI oficial: desliga o servidor padrão do MCP Adapter e mantém um único servidor MCP no site.
@@ -34,6 +35,12 @@ Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com
 4. No claude.ai: Configurações › Conectores › Adicionar conector personalizado com https://<site>/wp-json/site-mcp/mcp.
 
 == Changelog ==
+
+= 1.4.0 =
+* Recursos MCP: as instruções do site (site-mcp://instrucoes) e cada guia ativo (site-mcp://guias/<identificador>) podem ser anexados à conversa nos assistentes que mostram recursos.
+* Prompts MCP: novo-conteudo (cria como rascunho, com as regras e os guias do tipo), revisar-conteudo (confere um conteúdo contra as regras, sem alterar) e guia (carrega um guia).
+* Recursos e prompts seguem os interruptores das ferramentas que usam: com Ler guia desligada, os guias somem também daqui. Pedem o MCP Adapter 0.5.0 ou superior; em versões anteriores, o resto do plugin funciona como antes.
+* Painel em abas nativas do WordPress: Geral, Instruções, Guias, Ferramentas, Conexões e Registro. As ferramentas ficam divididas por grupo, com quantas estão ligadas em cada um. Cada tela grava só a parte dela.
 
 = 1.3.0 =
 * Instruções para a IA: nova seção no painel com as instruções gerais do site (sobre o site, o que a IA pode e o que não pode fazer), a descrição e as regras de preenchimento de cada tipo de conteúdo e os guias.

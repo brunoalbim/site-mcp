@@ -13,8 +13,10 @@ Plugin WordPress com servidor MCP e OAuth 2.1. Leia o `README.md` para a visão 
 - **Versão:** `Version:` em `site-mcp.php`, mais `Stable tag` e changelog em `readme.txt`. O push na `main` com versão nova cria o release `vX.Y.Z` com `site-mcp.zip`, e os sites atualizam pelo admin.
 - **Semver:** mudança incompatível no contrato sobe pelo menos o minor enquanto estivermos na 1.x, com a remoção registrada no changelog.
 - **Testes antes do push:** `sh tests/run.sh` (sintaxe de todos os arquivos e todos os `tests/*_test.php`; reprova em falha ou em `Deprecated`, `Warning` ou `Notice`). Teste novo segue o nome `tests/<assunto>_test.php` e entra sozinho. O CI roda em PHP 7.4, 8.2 e 8.5; sem o PHP de uma delas na máquina, rode por Docker (`php:<versão>-cli`). Código e testes não usam recurso obsoleto na versão mais nova nem recurso que não exista no piso 7.4.
+- **Painel:** componentes e classes nativos do WordPress (`nav-tab-wrapper` com `?tab=`, `subsubsub`, `form-table`, `widefat striped`, `notice`, `button`), sem JavaScript nem folha de estilo própria. Assunto novo entra na aba correspondente de `Panel::tabs()`, e cada formulário grava só o que está na tela.
 - **Segurança:**
   - um único servidor MCP no site: o servidor padrão do MCP Adapter fica desligado salvo escolha no painel, e as abilities do Site MCP nunca ficam públicas nele;
+  - recursos e prompts (`includes/contexto.php`) só leem, seguem os interruptores das ferramentas que usam e nunca levam texto de posts;
   - abilities de terceiros novas (`core/*` incluídas) entram no painel desligadas; `core-experimental/*` nunca entra sozinha;
   - nenhuma ferramenta de exclusão nem de escrita em usuários, plugins ou tema;
   - tokens só como hash;

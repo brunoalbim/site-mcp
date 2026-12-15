@@ -331,7 +331,8 @@ final class Control {
 	}
 
 	/**
-	 * Salva os interruptores e registra quem alterou.
+	 * Salva os interruptores enviados e registra quem alterou. O painel grava um
+	 * grupo por vez: o que não vem aqui continua como está.
 	 *
 	 * @param array<string, bool> $tools      Nome completo => ativo.
 	 * @param array<string, bool> $post_types Tipo de conteúdo => ativo.
@@ -339,8 +340,8 @@ final class Control {
 	public static function save( array $tools, array $post_types ): void {
 		$before = self::data();
 		$data   = array(
-			'tools'      => array_map( 'boolval', $tools ),
-			'post_types' => array_map( 'boolval', $post_types ),
+			'tools'      => array_merge( $before['tools'], array_map( 'boolval', $tools ) ),
+			'post_types' => array_merge( $before['post_types'], array_map( 'boolval', $post_types ) ),
 		);
 		update_option( Config::get()->key( 'ferramentas' ), $data, false );
 		self::$cache = $data;

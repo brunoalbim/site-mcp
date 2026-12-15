@@ -121,16 +121,21 @@ final class Instructions {
 	/**
 	 * Grava as instruções do painel e registra o que mudou.
 	 *
-	 * @param array<string, string> $general  sobre, pode, nao_pode.
-	 * @param array<string, array>  $types    Tipo => descricao, instrucoes.
-	 * @param array<string, bool>   $switches Slug do guia => ativo.
+	 * Cada aba do painel envia só a parte dela: null mantém o que já está salvo.
+	 *
+	 * @param array<string, string>|null $general  sobre, pode, nao_pode.
+	 * @param array<string, array>|null  $types    Tipo => descricao, instrucoes.
+	 * @param array<string, bool>|null   $switches Slug do guia => ativo.
 	 */
-	public static function save( array $general, array $types, array $switches ): void {
-		$before = self::data();
-		$data   = array(
+	public static function save( ?array $general, ?array $types, ?array $switches ): void {
+		$before   = self::data();
+		$data     = array(
 			'tipos' => array(),
 			'guias' => array(),
 		);
+		$general  = null !== $general ? $general : self::general();
+		$types    = null !== $types ? $types : self::type_overrides();
+		$switches = null !== $switches ? $switches : self::guide_switches();
 		foreach ( array_keys( self::fields() ) as $key ) {
 			$data[ $key ] = self::clean( isset( $general[ $key ] ) ? $general[ $key ] : '' );
 		}
@@ -334,6 +339,43 @@ final class Instructions {
 			/* translators: %s: nome da ferramenta. */
 			'proximo_passo' => $guides ? sprintf( __( 'Abra com %s o guia que se aplica ao pedido antes de agir.', 'site-mcp' ), self::tool_name( 'ler-guia' ) ) : '',
 		);
+	}
+
+	/**
+	 * As mesmas instruções de ler-instrucoes em Markdown (resource e prompts, 1.4.0+).
+	 *
+	 * @param string $post_type Opcional: só o que vale para este tipo.
+	 */
+	public static function markdown( string $post_type = '' ): string {
+		$data = self::full( $post_type );
+		if ( is_wp_error( $data ) ) {
+			return '';
+		}
+		/* translators: %s: nome do site. */
+		$parts = array( '# ' . sprintf( __( 'Instruções do site %s', 'site-mcp' ), $data['site']['name'] ) . "\n\n" . $data['site']['url'] );
+		foreach ( $data['instrucoes'] as $field ) {
+			if ( '' !== trim( $field['texto'] ) ) {
+				$parts[] = '## ' . $field['label'] . "\n\n" . trim( $field['texto'] );
+			}
+		}
+		$types = array();
+		foreach ( $data['tipos'] as $type ) {
+			$types[] = '### ' . $type['label'] . ' (' . $type['name'] . ')'
+				. ( '' !== $type['description'] ? "\n\n" . $type['description'] : '' )
+				. ( '' !== $type['instrucoes'] ? "\n\n" . __( 'Regras de preenchimento:', 'site-mcp' ) . "\n" . $type['instrucoes'] : '' );
+		}
+		if ( $types ) {
+			$parts[] = '## ' . __( 'Tipos de conteúdo', 'site-mcp' ) . "\n\n" . implode( "\n\n", $types );
+		}
+		if ( $data['guias'] && self::tool_on( 'ler-guia' ) ) {
+			/* translators: %s: nome da ferramenta. */
+			$lines = array( '## ' . sprintf( __( 'Guias (abra com %s o que se aplica ao pedido)', 'site-mcp' ), self::tool_name( 'ler-guia' ) ) . "\n" );
+			foreach ( $data['guias'] as $guide ) {
+				$lines[] = '- ' . $guide['slug'] . ': ' . $guide['description'];
+			}
+			$parts[] = implode( "\n", $lines );
+		}
+		return implode( "\n\n", $parts );
 	}
 
 	public static function flush(): void {
@@ -730,7 +772,7 @@ final class Guides {
 		}
 		printf(
 			'<p><a href="%s">&larr; %s</a></p>',
-			esc_url( Config::get()->page_url() . '#instrucoes' ),
+			esc_url( Config::get()->page_url( array( 'tab' => 'guias' ) ) ),
 			esc_html__( 'Voltar para Integração com IA (MCP)', 'site-mcp' )
 		);
 	}

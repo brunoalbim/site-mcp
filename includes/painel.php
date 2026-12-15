@@ -2,11 +2,11 @@
 /**
  * Página Configurações › Integração com IA (MCP).
  *
- * Status do servidor, interruptor geral, instruções e guias para a IA, painel de ferramentas (tools e tipos
- * de conteúdo), guias de conexão para qualquer cliente MCP (Codex, Claude,
- * Cursor, Gemini CLI, conectores web) e registro das alterações. Nenhuma
- * credencial é gravada pelo módulo: cada cliente usa uma senha de aplicativo
- * do WordPress criada pelo próprio usuário.
+ * Uma aba por assunto (nav-tab nativa, ?tab= na URL, sem JavaScript): geral
+ * (interruptor e requisitos), instruções, guias, ferramentas, conexões (como
+ * conectar, conexões autorizadas e login OAuth) e registro das alterações.
+ * Nenhuma credencial é gravada pelo módulo: cada cliente usa uma senha de
+ * aplicativo do WordPress criada pelo próprio usuário.
  *
  * @package SiteMcp
  */
@@ -35,6 +35,38 @@ final class Panel {
 
 	private static function action( string $name ): string {
 		return Config::get()->key( $name );
+	}
+
+	/**
+	 * Abas da página, na ordem de exibição.
+	 *
+	 * @return array<string, string> Chave em ?tab= => rótulo. A primeira é a padrão.
+	 */
+	private static function tabs(): array {
+		return array(
+			'geral'       => __( 'Geral', 'site-mcp' ),
+			'instrucoes'  => __( 'Instruções', 'site-mcp' ),
+			'guias'       => __( 'Guias', 'site-mcp' ),
+			'ferramentas' => __( 'Ferramentas', 'site-mcp' ),
+			'conexoes'    => __( 'Conexões', 'site-mcp' ),
+			'registro'    => __( 'Registro', 'site-mcp' ),
+		);
+	}
+
+	private static function current_tab(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- só escolhe a aba.
+		$tab = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		return isset( self::tabs()[ $tab ] ) ? $tab : 'geral';
+	}
+
+	private static function tab_url( string $tab, array $args = array() ): string {
+		return Config::get()->page_url( 'geral' === $tab ? $args : array_merge( array( 'tab' => $tab ), $args ) );
+	}
+
+	/** Volta para a aba de onde o formulário foi enviado, com o aviso de salvo. */
+	private static function back( string $tab, array $args = array() ): void {
+		wp_safe_redirect( self::tab_url( $tab, array_merge( $args, array( 'atualizado' => 1 ) ) ) );
+		exit;
 	}
 
 	public static function menu(): void {
@@ -81,8 +113,7 @@ final class Panel {
 		$on = ! empty( $_POST['ativo'] );
 		update_option( Config::get()->key( 'ativo' ), $on, false );
 		Control::log( $on ? 'Servidor MCP ligado' : 'Servidor MCP desligado' );
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
-		exit;
+		self::back( 'geral' );
 	}
 
 	public static function handle_default_server(): void {
@@ -93,8 +124,7 @@ final class Panel {
 		$on = ! empty( $_POST['servidor_padrao'] );
 		update_option( Config::get()->key( 'servidor_padrao' ), $on, false );
 		Control::log( $on ? 'Servidor padrão do MCP Adapter liberado' : 'Servidor padrão do MCP Adapter desligado' );
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
-		exit;
+		self::back( 'geral' );
 	}
 
 	/**
@@ -124,23 +154,25 @@ final class Panel {
 			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
 		}
 		check_admin_referer( self::action( 'ferramentas' ) );
-		$checked_tools = isset( $_POST['tools'] ) ? array_map( 'sanitize_text_field', array_keys( (array) wp_unslash( $_POST['tools'] ) ) ) : array();
-		$checked_types = isset( $_POST['post_types'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['post_types'] ) ) ) : array();
-
+		$group = isset( $_POST['grupo'] ) ? sanitize_key( wp_unslash( $_POST['grupo'] ) ) : '';
 		$tools = array();
-		foreach ( Catalog::all() as $name => $item ) {
-			if ( ( 'admin' === $item['group'] && ! $item['readonly'] ) || 'ausente' === $item['source'] ) {
-				continue; // Campos bloqueados no formulário não mudam de estado.
-			}
-			$tools[ $name ] = in_array( $name, $checked_tools, true );
-		}
 		$types = array();
-		foreach ( Content::available() as $post_type ) {
-			$types[ $post_type ] = in_array( $post_type, $checked_types, true );
+		if ( 'tipos' === $group ) {
+			$checked = isset( $_POST['post_types'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['post_types'] ) ) ) : array();
+			foreach ( Content::available() as $post_type ) {
+				$types[ $post_type ] = in_array( $post_type, $checked, true );
+			}
+		} else {
+			$checked = isset( $_POST['tools'] ) ? array_map( 'sanitize_text_field', array_keys( (array) wp_unslash( $_POST['tools'] ) ) ) : array();
+			foreach ( Catalog::all() as $name => $item ) {
+				if ( $group !== $item['group'] || self::locked( $item ) ) {
+					continue; // Só o grupo enviado muda; campos bloqueados não mudam de estado.
+				}
+				$tools[ $name ] = in_array( $name, $checked, true );
+			}
 		}
 		Control::save( $tools, $types );
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
-		exit;
+		self::back( 'ferramentas', array( 'grupo' => $group ) );
 	}
 
 	public static function handle_instructions(): void {
@@ -148,6 +180,17 @@ final class Panel {
 			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
 		}
 		check_admin_referer( self::action( 'instrucoes' ) );
+		// Cada aba grava só a parte dela; o resto fica como está.
+		if ( isset( $_POST['secao'] ) && 'guias' === $_POST['secao'] ) {
+			$checked  = isset( $_POST['guias'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['guias'] ) ) ) : array();
+			$switches = array();
+			foreach ( array_keys( Guides::all() ) as $slug ) {
+				$switches[ $slug ] = in_array( (string) $slug, $checked, true );
+			}
+			Instructions::save( null, null, $switches );
+			self::back( 'guias' );
+		}
+
 		$general = array();
 		foreach ( array_keys( Instructions::fields() ) as $key ) {
 			$general[ $key ] = isset( $_POST['geral'][ $key ] ) ? sanitize_textarea_field( wp_unslash( $_POST['geral'][ $key ] ) ) : '';
@@ -162,14 +205,8 @@ final class Panel {
 				);
 			}
 		}
-		$checked  = isset( $_POST['guias'] ) ? array_map( 'sanitize_key', array_keys( (array) wp_unslash( $_POST['guias'] ) ) ) : array();
-		$switches = array();
-		foreach ( array_keys( Guides::all() ) as $slug ) {
-			$switches[ $slug ] = in_array( $slug, $checked, true );
-		}
-		Instructions::save( $general, $types, $switches );
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) . '#instrucoes' );
-		exit;
+		Instructions::save( $general, $types, null );
+		self::back( 'instrucoes' );
 	}
 
 	public static function handle_oauth(): void {
@@ -180,8 +217,7 @@ final class Panel {
 		$hosts = isset( $_POST['hosts'] ) ? preg_split( '/[\s,]+/', sanitize_textarea_field( wp_unslash( $_POST['hosts'] ) ) ) : array();
 		OAuth::save_settings( ! empty( $_POST['enabled'] ), (array) $hosts );
 		Control::log( ! empty( $_POST['enabled'] ) ? 'Login OAuth ligado; domínios: ' . implode( ', ', OAuth::settings()['hosts'] ) : 'Login OAuth desligado' );
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
-		exit;
+		self::back( 'conexoes' );
 	}
 
 	public static function handle_revoke(): void {
@@ -197,8 +233,7 @@ final class Panel {
 				Control::log( sprintf( 'Conexão revogada: %s (%s)', $grant['client_name'], (string) get_the_author_meta( 'user_login', (int) $grant['user_id'] ) ) );
 			}
 		}
-		wp_safe_redirect( Config::get()->page_url( array( 'atualizado' => 1 ) ) );
-		exit;
+		self::back( 'conexoes' );
 	}
 
 	/** Perfil: cada usuário vê e revoga as próprias conexões de IA. */
@@ -248,34 +283,80 @@ final class Panel {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$config = Config::get();
+		$current = self::current_tab();
 		echo '<div class="wrap site-mcp">';
 		echo '<h1>' . esc_html__( 'Integração com IA (MCP)', 'site-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Este site oferece um servidor MCP (Model Context Protocol), o padrão aberto que assistentes de IA usam para acessar ferramentas. O mesmo servidor atende Codex, Claude, Cursor, Gemini CLI e outros clientes compatíveis. Cada ferramenta respeita as permissões do usuário do WordPress usado na conexão.', 'site-mcp' ) . '</p>';
 		if ( isset( $_GET['atualizado'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Alterações salvas.', 'site-mcp' ) . '</p></div>';
 		}
-		self::render_status();
-		self::render_instructions();
-		self::render_tools();
-		self::render_oauth();
-		self::render_guides();
-		self::render_log();
+		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'Seções da integração com IA', 'site-mcp' ) . '">';
+		foreach ( self::tabs() as $tab => $label ) {
+			printf(
+				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
+				esc_url( self::tab_url( $tab ) ),
+				$tab === $current ? ' nav-tab-active' : '',
+				$tab === $current ? ' aria-current="page"' : '',
+				esc_html( $label )
+			);
+		}
+		echo '</nav>';
+		switch ( $current ) {
+			case 'instrucoes':
+				self::render_instructions();
+				break;
+			case 'guias':
+				self::render_guides();
+				break;
+			case 'ferramentas':
+				self::render_tools();
+				break;
+			case 'conexoes':
+				self::render_connect();
+				self::render_grants();
+				self::render_oauth();
+				break;
+			case 'registro':
+				self::render_log();
+				break;
+			default:
+				self::render_status();
+		}
 		echo '</div>';
+	}
+
+	/** Abertura de um formulário do painel, com nonce. */
+	private static function form( string $action ): void {
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( self::action( $action ) );
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( $action ) ) . '">';
 	}
 
 	private static function row( string $label, bool $ok, string $detail ): void {
 		printf(
-			'<tr><th scope="row">%s</th><td><span class="dashicons %s" aria-hidden="true"></span> %s</td></tr>',
+			'<tr><th scope="row" style="width:16em">%s</th><td><span class="dashicons %s" aria-hidden="true"></span> <span class="screen-reader-text">%s</span> %s</td></tr>',
 			esc_html( $label ),
 			$ok ? 'dashicons-yes-alt' : 'dashicons-warning',
+			$ok ? esc_html__( 'Certo:', 'site-mcp' ) : esc_html__( 'Atenção:', 'site-mcp' ),
 			wp_kses_post( $detail )
 		);
 	}
 
 	private static function render_status(): void {
 		$config = Config::get();
-		echo '<h2>' . esc_html__( 'Status', 'site-mcp' ) . '</h2><table class="form-table" role="presentation"><tbody>';
+		echo '<h2>' . esc_html__( 'Servidor MCP', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Este site oferece um servidor MCP (Model Context Protocol), o padrão aberto que assistentes de IA usam para acessar ferramentas. O mesmo servidor atende Codex, Claude, Cursor, Gemini CLI e outros clientes compatíveis. Cada ferramenta respeita as permissões do usuário do WordPress usado na conexão.', 'site-mcp' ) . '</p>';
+		self::form( 'ativar' );
+		if ( $config->is_active() ) {
+			echo '<p><strong>' . esc_html__( 'Servidor MCP ligado.', 'site-mcp' ) . '</strong> ';
+			submit_button( __( 'Desligar servidor MCP', 'site-mcp' ), 'secondary', 'submit', false );
+		} else {
+			echo '<input type="hidden" name="ativo" value="1">';
+			echo '<p><strong>' . esc_html__( 'Servidor MCP desligado.', 'site-mcp' ) . '</strong> ';
+			submit_button( __( 'Ligar servidor MCP', 'site-mcp' ), 'primary', 'submit', false );
+		}
+		echo '</p></form>';
+
+		echo '<h2>' . esc_html__( 'Status', 'site-mcp' ) . '</h2><table class="widefat striped" role="presentation"><tbody>';
 		self::row(
 			__( 'WordPress', 'site-mcp' ),
 			$config->abilities_supported(),
@@ -331,8 +412,8 @@ final class Panel {
 			__( 'Servidor padrão do MCP Adapter', 'site-mcp' ),
 			! $default_on,
 			$default_on
-				? esc_html__( 'Liberado: /wp-json/mcp/mcp-adapter-default-server também atende, só com senha de aplicativo, sem os interruptores deste painel e com toda ability pública do site, inclusive as que excluem dados.', 'site-mcp' )
-				: esc_html__( 'Desligado (recomendado): o único servidor MCP do site é o endpoint acima.', 'site-mcp' )
+				? esc_html__( 'Liberado: há uma segunda porta, sem os interruptores deste painel. Veja abaixo.', 'site-mcp' )
+				: esc_html__( 'Desligado (recomendado).', 'site-mcp' )
 		);
 		$ai = self::official_ai_plugin();
 		if ( $ai['active'] ) {
@@ -360,40 +441,24 @@ final class Panel {
 		}
 		echo '</tbody></table>';
 
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		wp_nonce_field( self::action( 'servidor_padrao' ) );
-		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'servidor_padrao' ) ) . '">';
-		if ( $default_on ) {
-			echo '<p>';
-			submit_button( __( 'Desligar servidor padrão do MCP Adapter', 'site-mcp' ), 'secondary', 'submit', false );
-		} else {
-			echo '<input type="hidden" name="servidor_padrao" value="1"><p>';
-			submit_button( __( 'Liberar servidor padrão do MCP Adapter', 'site-mcp' ), 'secondary', 'submit', false );
-		}
-		echo '</p></form>';
-
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		wp_nonce_field( self::action( 'ativar' ) );
-		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'ativar' ) ) . '">';
-		if ( $config->is_active() ) {
-			echo '<p><strong>' . esc_html__( 'Servidor MCP ligado.', 'site-mcp' ) . '</strong> ';
-			submit_button( __( 'Desligar servidor MCP', 'site-mcp' ), 'secondary', 'submit', false );
-		} else {
-			echo '<input type="hidden" name="ativo" value="1">';
-			echo '<p><strong>' . esc_html__( 'Servidor MCP desligado.', 'site-mcp' ) . '</strong> ';
-			submit_button( __( 'Ligar servidor MCP', 'site-mcp' ), 'primary', 'submit', false );
-		}
+		echo '<h2>' . esc_html__( 'Servidor padrão do MCP Adapter', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html(
+			$default_on
+				? __( 'Liberado: /wp-json/mcp/mcp-adapter-default-server também atende, só com senha de aplicativo, sem os interruptores deste painel e com toda ability pública do site, inclusive as que excluem dados.', 'site-mcp' )
+				: __( 'Desligado (recomendado): o único servidor MCP do site é o endpoint acima. Libere só se outra integração precisar dele.', 'site-mcp' )
+		) . '</p>';
+		self::form( 'servidor_padrao' );
+		echo $default_on ? '<p>' : '<input type="hidden" name="servidor_padrao" value="1"><p>';
+		submit_button( $default_on ? __( 'Desligar servidor padrão', 'site-mcp' ) : __( 'Liberar servidor padrão', 'site-mcp' ), 'secondary', 'submit', false );
 		echo '</p></form>';
 	}
 
 	private static function render_instructions(): void {
 		$general = Instructions::general();
-		echo '<h2 id="instrucoes">' . esc_html__( 'Instruções para a IA', 'site-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'O contexto do site que o assistente recebe ao conectar: do que o site trata, o que pode e o que não pode fazer, o que é cada tipo de conteúdo e os guias de cada assunto. O claude.ai e o Claude Code leem o resumo sozinhos; nos demais clientes, a IA lê pela ferramenta ler-instrucoes. Escreva em texto puro. Quem conecta com um usuário Editor ou superior vê este texto: não coloque senhas nem dados pessoais.', 'site-mcp' ) . '</p>';
+		echo '<h2>' . esc_html__( 'Instruções para a IA', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'O contexto do site que o assistente recebe ao conectar: do que o site trata, o que pode e o que não pode fazer, e o que é cada tipo de conteúdo. O claude.ai e o Claude Code leem o resumo sozinhos; nos demais clientes, a IA lê pela ferramenta ler-instrucoes. Escreva em texto puro. Quem conecta com um usuário Editor ou superior vê este texto: não coloque senhas nem dados pessoais.', 'site-mcp' ) . '</p>';
 
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		wp_nonce_field( self::action( 'instrucoes' ) );
-		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'instrucoes' ) ) . '">';
+		self::form( 'instrucoes' );
 		$hints = array(
 			'sobre'    => __( 'Ex.: Site institucional da Clínica X, de fisioterapia em Goiânia. Público: pacientes adultos. Tom de voz: acolhedor, sem jargão.', 'site-mcp' ),
 			'pode'     => __( 'Ex.: Criar e editar posts do blog como rascunho; atualizar horários e telefones nas Configurações globais.', 'site-mcp' ),
@@ -414,7 +479,7 @@ final class Panel {
 
 		echo '<h3>' . esc_html__( 'Tipos de conteúdo', 'site-mcp' ) . '</h3>';
 		echo '<p>' . esc_html__( 'O que é cada tipo e como preencher. A descrição vem do tema (argumento description do register_post_type); escreva aqui para substituí-la.', 'site-mcp' ) . '</p>';
-		echo '<table class="widefat striped"><thead><tr><th style="width:14em">' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'O que é e para que serve', 'site-mcp' ) . '</th><th>' . esc_html__( 'Regras de preenchimento', 'site-mcp' ) . '</th></tr></thead><tbody>';
+		echo '<table class="widefat fixed striped"><thead><tr><th scope="col" style="width:20%">' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'O que é e para que serve', 'site-mcp' ) . '</th><th>' . esc_html__( 'Regras de preenchimento', 'site-mcp' ) . '</th></tr></thead><tbody>';
 		$overrides = Instructions::type_overrides();
 		foreach ( Content::available() as $post_type ) {
 			$object   = get_post_type_object( $post_type );
@@ -440,6 +505,20 @@ final class Panel {
 		}
 		echo '</tbody></table>';
 
+		$preview = Instructions::server_text();
+		submit_button( __( 'Salvar instruções', 'site-mcp' ) );
+		echo '</form>';
+
+		echo '<h2>' . esc_html__( 'Prévia do que a IA recebe ao conectar', 'site-mcp' ) . '</h2>';
+		printf(
+			'<p class="description">%s</p>',
+			/* translators: 1: caracteres usados, 2: limite. */
+			esc_html( sprintf( __( '%1$d de %2$d caracteres. O que passar do limite é cortado: a IA lê o restante pela ferramenta ler-instrucoes. Salve para atualizar a prévia.', 'site-mcp' ), mb_strlen( $preview ), Instructions::LIMIT ) )
+		);
+		printf( '<textarea class="large-text code" rows="14" readonly aria-label="%s">%s</textarea>', esc_attr__( 'Prévia do que a IA recebe ao conectar', 'site-mcp' ), esc_textarea( $preview ) );
+	}
+
+	private static function render_guides(): void {
 		$guides  = Guides::all();
 		$origins = array(
 			'sistema' => __( 'Sistema', 'site-mcp' ),
@@ -447,16 +526,18 @@ final class Panel {
 			'tema'    => __( 'Tema', 'site-mcp' ),
 			'painel'  => __( 'Painel', 'site-mcp' ),
 		);
-		echo '<h3>' . esc_html__( 'Guias', 'site-mcp' ) . '</h3>';
-		echo '<p>' . esc_html__( 'Textos no formato de skill: a IA vê o nome e quando usar cada um, e abre o texto completo pela ferramenta ler-guia quando o pedido for sobre aquele assunto. Os de sistema vêm com este plugin e os de tema vêm do código do tema; os do painel são do projeto e continuam se o tema mudar.', 'site-mcp' ) . ' ';
+		echo '<h2>' . esc_html__( 'Guias', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Textos no formato de skill: a IA vê o nome e quando usar cada um, e abre o texto completo pela ferramenta ler-guia quando o pedido for sobre aquele assunto. Os de sistema vêm com este plugin e os de tema vêm do código do tema; os do painel são do projeto e continuam se o tema mudar.', 'site-mcp' ) . '</p>';
 		printf(
-			'<a class="button" href="%1$s">%2$s</a> <a href="%3$s">%4$s</a></p>',
+			'<p><a class="button" href="%1$s">%2$s</a> <a href="%3$s">%4$s</a></p>',
 			esc_url( admin_url( 'post-new.php?post_type=' . Guides::POST_TYPE ) ),
 			esc_html__( 'Novo guia', 'site-mcp' ),
 			esc_url( admin_url( 'edit.php?post_type=' . Guides::POST_TYPE ) ),
 			esc_html__( 'Ver guias do painel (inclusive rascunhos e lixeira)', 'site-mcp' )
 		);
 		if ( $guides ) {
+			self::form( 'instrucoes' );
+			echo '<input type="hidden" name="secao" value="guias">';
 			echo '<table class="widefat striped"><thead><tr><th style="width:3em">' . esc_html__( 'Ativo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Guia', 'site-mcp' ) . '</th><th>' . esc_html__( 'Origem', 'site-mcp' ) . '</th><th>' . esc_html__( 'Quando usar', 'site-mcp' ) . '</th></tr></thead><tbody>';
 			foreach ( $guides as $slug => $guide ) {
 				$id     = 'mcp-guia-' . $slug;
@@ -478,18 +559,51 @@ final class Panel {
 				);
 			}
 			echo '</tbody></table>';
+			submit_button( __( 'Salvar guias', 'site-mcp' ) );
+			echo '</form>';
 		}
 
-		$preview = Instructions::server_text();
-		echo '<h3>' . esc_html__( 'Prévia do que a IA recebe ao conectar', 'site-mcp' ) . '</h3>';
-		printf(
-			'<p class="description">%s</p>',
-			/* translators: 1: caracteres usados, 2: limite. */
-			esc_html( sprintf( __( '%1$d de %2$d caracteres. O que passar do limite é cortado: a IA lê o restante pela ferramenta ler-instrucoes. Salve para atualizar a prévia.', 'site-mcp' ), mb_strlen( $preview ), Instructions::LIMIT ) )
-		);
-		echo self::code( $preview ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- code() escapa.
-		submit_button( __( 'Salvar instruções', 'site-mcp' ) );
-		echo '</form>';
+		self::render_context();
+	}
+
+	/** Recursos e prompts que a pessoa usa no próprio cliente de IA (1.4.0+). */
+	private static function render_context(): void {
+		echo '<h2>' . esc_html__( 'Usar na conversa', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'A IA abre os guias sozinha quando o pedido combina com eles. Quem preferir garantir pode escolher no próprio assistente: anexar um recurso ou começar por um prompt pronto. No Claude Code, digite @ para os recursos e / para os prompts; em outros assistentes, procure no menu de anexos do conector. Nem todo assistente mostra essas opções. As ferramentas continuam valendo em todos.', 'site-mcp' ) . '</p>';
+		if ( Config::get()->adapter_available() && ! Context::supported() ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'Atualize o plugin MCP Adapter (0.5.0 ou superior) para oferecer recursos e prompts.', 'site-mcp' ) . '</p></div>';
+			return;
+		}
+		$prompts   = Context::prompt_list();
+		$resources = Context::resource_list();
+		if ( ! $prompts && ! $resources ) {
+			echo '<p>' . esc_html__( 'Nada disponível: ligue Ler instruções do site e Ler guia na aba Ferramentas.', 'site-mcp' ) . '</p>';
+			return;
+		}
+		if ( $prompts ) {
+			echo '<h3>' . esc_html__( 'Prompts', 'site-mcp' ) . '</h3>';
+			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Prompt', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'O que faz', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'O que informar', 'site-mcp' ) . '</th></tr></thead><tbody>';
+			foreach ( $prompts as $name => $prompt ) {
+				printf(
+					'<tr><td><strong>%s</strong><br><code>%s</code></td><td>%s</td><td>%s</td></tr>',
+					esc_html( $prompt['title'] ),
+					esc_html( $name ),
+					esc_html( $prompt['description'] ),
+					esc_html( implode( ' ', array_column( $prompt['arguments'], 'description' ) ) )
+				);
+			}
+			echo '</tbody></table>';
+		}
+		if ( $resources ) {
+			echo '<h3>' . esc_html__( 'Recursos', 'site-mcp' ) . '</h3><p>';
+			printf(
+				/* translators: 1: endereço das instruções, 2: endereço dos guias. */
+				esc_html__( 'As instruções do site ficam em %1$s e cada guia ativo em %2$s.', 'site-mcp' ),
+				'<code>' . esc_html( Context::URI_INSTRUCTIONS ) . '</code>',
+				'<code>' . esc_html( Context::guide_uri( __( 'identificador-do-guia', 'site-mcp' ) ) ) . '</code>'
+			);
+			echo '</p>';
+		}
 	}
 
 	private static function render_tools(): void {
@@ -501,6 +615,83 @@ final class Panel {
 			return;
 		}
 
+		$grouped = array();
+		foreach ( Catalog::all() as $name => $item ) {
+			$grouped[ $item['group'] ][ $name ] = $item;
+		}
+		$views = array();
+		foreach ( Catalog::groups() as $group => $label ) {
+			if ( ! empty( $grouped[ $group ] ) || 'configuracoes' === $group ) {
+				$items           = isset( $grouped[ $group ] ) ? $grouped[ $group ] : array();
+				$views[ $group ] = array( $label, count( array_filter( array_keys( $items ), static function ( $name ) use ( $items ) {
+					return self::tool_enabled( $name, $items[ $name ] );
+				} ) ), count( $items ) );
+			}
+		}
+		$views['tipos'] = array( __( 'Tipos de conteúdo', 'site-mcp' ), count( Content::allowed() ), count( Content::available() ) );
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- só escolhe o grupo.
+		$current = isset( $_GET['grupo'] ) && is_string( $_GET['grupo'] ) ? sanitize_key( wp_unslash( $_GET['grupo'] ) ) : '';
+		$current = isset( $views[ $current ] ) ? $current : (string) key( $views );
+		$links   = array();
+		foreach ( $views as $group => $view ) {
+			$links[] = sprintf(
+				'<li><a href="%1$s"%2$s>%3$s <span class="count">(%4$s)</span></a>',
+				esc_url( self::tab_url( 'ferramentas', array( 'grupo' => $group ) ) ),
+				$group === $current ? ' class="current" aria-current="page"' : '',
+				esc_html( $view[0] ),
+				/* translators: 1: ligadas, 2: total. */
+				esc_html( sprintf( __( '%1$d de %2$d', 'site-mcp' ), $view[1], $view[2] ) )
+			);
+		}
+		echo '<ul class="subsubsub">' . implode( ' |</li>', $links ) . '</li></ul><div class="clear"></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- montado com escape acima.
+
+		if ( 'tipos' === $current ) {
+			self::render_post_types();
+			return;
+		}
+		if ( 'configuracoes' === $current ) {
+			self::render_options_notice();
+		}
+		if ( empty( $grouped[ $current ] ) ) {
+			return;
+		}
+
+		self::form( 'ferramentas' );
+		echo '<input type="hidden" name="grupo" value="' . esc_attr( $current ) . '">';
+		echo '<table class="widefat striped"><thead><tr><th scope="col" style="width:3em">' . esc_html__( 'Ativa', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Ferramenta', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Descrição', 'site-mcp' ) . '</th></tr></thead><tbody>';
+		foreach ( $grouped[ $current ] as $name => $item ) {
+			$is_new = false === $item['default'] && ! Control::has_choice( $name );
+			$kind   = $item['readonly'] ? __( 'Leitura', 'site-mcp' ) : ( $item['destructive'] ? __( 'Exclui dados', 'site-mcp' ) : __( 'Altera dados', 'site-mcp' ) );
+			printf(
+				'<tr><td><input type="checkbox" id="%1$s" name="tools[%2$s]" value="1" %3$s %4$s></td><td><label for="%1$s"><strong>%5$s</strong></label><br><code>%2$s</code>%6$s</td><td>%7$s</td><td>%8$s</td></tr>',
+				esc_attr( 'mcp-tool-' . md5( $name ) ),
+				esc_attr( $name ),
+				checked( self::tool_enabled( $name, $item ), true, false ),
+				disabled( self::locked( $item ), true, false ),
+				esc_html( $item['label'] ),
+				( 'ausente' === $item['source'] ? ' <em>' . esc_html__( '(não registrada neste site)', 'site-mcp' ) . '</em>' : '' )
+				. ( $is_new ? ' <em>' . esc_html__( '(nova: começa desligada)', 'site-mcp' ) . '</em>' : '' ),
+				esc_html( $kind ),
+				esc_html( $item['description'] )
+			);
+		}
+		echo '</tbody></table>';
+		submit_button( __( 'Salvar ferramentas', 'site-mcp' ) );
+		echo '</form>';
+	}
+
+	/** Interruptor que o painel não muda: escrita de administração ou ability ausente. */
+	private static function locked( array $item ): bool {
+		return ( 'admin' === $item['group'] && ! $item['readonly'] ) || 'ausente' === $item['source'];
+	}
+
+	private static function tool_enabled( string $name, array $item ): bool {
+		return ! ( 'admin' === $item['group'] && ! $item['readonly'] ) && Control::is_enabled( $name, $item['destructive'], $item['default'] );
+	}
+
+	/** Como o tema liga as ferramentas de Configurações globais, enquanto nenhum ligou. */
+	private static function render_options_notice(): void {
 		if ( ! Options::is_registered() ) {
 			printf(
 				'<div class="notice notice-info inline"><p><strong>%1$s</strong> %2$s</p><pre style="white-space:pre-wrap">%3$s</pre><p><a href="%4$s" target="_blank" rel="noopener">%5$s</a></p></div>',
@@ -511,58 +702,24 @@ final class Panel {
 				esc_html__( 'Contrato de integração com temas', 'site-mcp' )
 			);
 		}
+	}
 
-		$items   = Catalog::all();
-		$grouped = array();
-		foreach ( $items as $name => $item ) {
-			$grouped[ $item['group'] ][ $name ] = $item;
-		}
-
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		wp_nonce_field( self::action( 'ferramentas' ) );
-		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'ferramentas' ) ) . '">';
-
-		foreach ( Catalog::groups() as $group => $label ) {
-			if ( empty( $grouped[ $group ] ) ) {
-				continue;
-			}
-			echo '<h3>' . esc_html( $label ) . '</h3>';
-			echo '<table class="widefat striped"><thead><tr><th style="width:3em">' . esc_html__( 'Ativa', 'site-mcp' ) . '</th><th>' . esc_html__( 'Ferramenta', 'site-mcp' ) . '</th><th>' . esc_html__( 'Tipo', 'site-mcp' ) . '</th><th>' . esc_html__( 'Descrição', 'site-mcp' ) . '</th></tr></thead><tbody>';
-			foreach ( $grouped[ $group ] as $name => $item ) {
-				$locked  = 'admin' === $group && ! $item['readonly'];
-				$enabled = ! $locked && Control::is_enabled( $name, $item['destructive'], $item['default'] );
-				$is_new  = false === $item['default'] && ! Control::has_choice( $name );
-				$kind    = $item['readonly'] ? __( 'Leitura', 'site-mcp' ) : ( $item['destructive'] ? __( 'Exclui dados', 'site-mcp' ) : __( 'Altera dados', 'site-mcp' ) );
-				$id      = 'mcp-tool-' . md5( $name );
-				printf(
-					'<tr><td><input type="checkbox" id="%1$s" name="tools[%2$s]" value="1" %3$s %4$s></td><td><label for="%1$s"><strong>%5$s</strong></label><br><code>%2$s</code>%6$s</td><td>%7$s</td><td>%8$s</td></tr>',
-					esc_attr( $id ),
-					esc_attr( $name ),
-					checked( $enabled, true, false ),
-					disabled( $locked || 'ausente' === $item['source'], true, false ),
-					esc_html( $item['label'] ),
-					( 'ausente' === $item['source'] ? ' <em>' . esc_html__( '(não registrada neste site)', 'site-mcp' ) . '</em>' : '' )
-					. ( $is_new ? ' <em>' . esc_html__( '(nova: começa desligada)', 'site-mcp' ) . '</em>' : '' ),
-					esc_html( $kind ),
-					esc_html( $item['description'] )
-				);
-			}
-			echo '</tbody></table>';
-		}
-
-		echo '<h3>' . esc_html__( 'Tipos de conteúdo', 'site-mcp' ) . '</h3>';
-		echo '<p>' . esc_html__( 'Posts, páginas e CPTs que as ferramentas de conteúdo podem ler e editar. Independe da exposição na REST API.', 'site-mcp' ) . '</p><fieldset>';
+	private static function render_post_types(): void {
+		echo '<p>' . esc_html__( 'Posts, páginas e CPTs que as ferramentas de conteúdo podem ler e editar. Independe da exposição na REST API.', 'site-mcp' ) . '</p>';
+		self::form( 'ferramentas' );
+		echo '<input type="hidden" name="grupo" value="tipos">';
+		echo '<table class="widefat striped"><thead><tr><th scope="col" style="width:3em">' . esc_html__( 'Ativo', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Tipo de conteúdo', 'site-mcp' ) . '</th></tr></thead><tbody>';
 		foreach ( Content::available() as $post_type ) {
 			$object = get_post_type_object( $post_type );
 			printf(
-				'<label style="display:block;margin:.25em 0"><input type="checkbox" name="post_types[%1$s]" value="1" %2$s> %3$s <code>%1$s</code></label>',
+				'<tr><td><input type="checkbox" id="mcp-tipo-%1$s" name="post_types[%1$s]" value="1" %2$s></td><td><label for="mcp-tipo-%1$s"><strong>%3$s</strong></label> <code>%1$s</code></td></tr>',
 				esc_attr( $post_type ),
 				checked( Control::post_type_enabled( $post_type ), true, false ),
 				esc_html( $object ? $object->label : $post_type )
 			);
 		}
-		echo '</fieldset>';
-		submit_button( __( 'Salvar ferramentas', 'site-mcp' ) );
+		echo '</tbody></table>';
+		submit_button( __( 'Salvar tipos de conteúdo', 'site-mcp' ) );
 		echo '</form>';
 	}
 
@@ -571,16 +728,14 @@ final class Panel {
 	}
 
 	private static function code( string $text ): string {
-		return '<pre style="white-space:pre-wrap;background:#f6f7f7;padding:1em;overflow:auto"><code>' . esc_html( $text ) . '</code></pre>';
+		return '<pre style="white-space:pre-wrap;background:#f6f7f7;padding:1em;overflow:auto">' . esc_html( $text ) . '</pre>';
 	}
 
 	private static function render_oauth(): void {
 		$settings = OAuth::settings();
-		echo '<h2>' . esc_html__( 'Login OAuth e conexões', 'site-mcp' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'Login OAuth', 'site-mcp' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Com o login OAuth, quem conecta um assistente de IA entra com a própria conta do WordPress e aprova o acesso. O assistente recebe um token com as permissões desse usuário; nenhuma senha é copiada. Os domínios abaixo são os únicos para onde o site devolve o login (localhost é sempre aceito, para Claude Code e Codex).', 'site-mcp' ) . '</p>';
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		wp_nonce_field( self::action( 'oauth' ) );
-		echo '<input type="hidden" name="action" value="' . esc_attr( self::action( 'oauth' ) ) . '">';
+		self::form( 'oauth' );
 		echo '<table class="form-table" role="presentation"><tbody>';
 		printf(
 			'<tr><th scope="row">%s</th><td><label><input type="checkbox" name="enabled" value="1" %s> %s</label></td></tr>',
@@ -597,9 +752,11 @@ final class Panel {
 		echo '</tbody></table>';
 		submit_button( __( 'Salvar login OAuth', 'site-mcp' ) );
 		echo '</form>';
+	}
 
+	private static function render_grants(): void {
 		$grants = OAuth::grants();
-		echo '<h3>' . esc_html__( 'Conexões autorizadas', 'site-mcp' ) . '</h3>';
+		echo '<h2>' . esc_html__( 'Conexões autorizadas', 'site-mcp' ) . '</h2>';
 		if ( ! $grants ) {
 			echo '<p>' . esc_html__( 'Nenhuma conexão ativa.', 'site-mcp' ) . '</p>';
 			return;
@@ -629,7 +786,7 @@ final class Panel {
 		echo '</form>';
 	}
 
-	private static function render_guides(): void {
+	private static function render_connect(): void {
 		$config   = Config::get();
 		$endpoint = $config->endpoint_url();
 		$name     = $config->ns();
@@ -648,7 +805,7 @@ final class Panel {
 			. '<li>' . esc_html__( 'Clique em Conectar. Abre a tela de login deste site: entre com seu usuário e clique em Permitir acesso.', 'site-mcp' ) . '</li>'
 			. '<li>' . esc_html__( 'De volta ao Claude, ative o conector na conversa. Em planos Team e Enterprise, um proprietário da organização adiciona o conector e cada pessoa faz o próprio login.', 'site-mcp' ) . '</li>'
 			. '</ol>'
-			. ( $oauth ? '' : '<p><strong>' . esc_html__( 'Ligue o login OAuth acima para usar o claude.ai.', 'site-mcp' ) . '</strong></p>' ),
+			. ( $oauth ? '' : '<p><strong>' . esc_html__( 'Ligue o login OAuth abaixo para usar o claude.ai.', 'site-mcp' ) . '</strong></p>' ),
 			true
 		);
 
@@ -702,10 +859,14 @@ final class Panel {
 
 	private static function render_log(): void {
 		$log = Control::get_log();
+		echo '<h2>' . esc_html__( 'Registro de alterações', 'site-mcp' ) . '</h2>';
+		/* translators: %d: quantidade. */
+		echo '<p>' . esc_html( sprintf( __( 'As últimas %d mudanças de configuração desta integração.', 'site-mcp' ), Control::LOG_LIMIT ) ) . '</p>';
 		if ( ! $log ) {
+			echo '<p>' . esc_html__( 'Nenhuma alteração registrada.', 'site-mcp' ) . '</p>';
 			return;
 		}
-		echo '<h2>' . esc_html__( 'Registro de alterações', 'site-mcp' ) . '</h2><table class="widefat striped"><tbody>';
+		echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Data', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Usuário', 'site-mcp' ) . '</th><th scope="col">' . esc_html__( 'Alteração', 'site-mcp' ) . '</th></tr></thead><tbody>';
 		foreach ( $log as $entry ) {
 			printf(
 				'<tr><td>%s</td><td>%s</td><td>%s</td></tr>',
