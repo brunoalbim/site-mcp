@@ -126,4 +126,4 @@ docker compose --project-directory . -f e2e/docker-compose.yml up --build
 
 ## Licença
 
-GPL-2.0-or-later.
+GPL-2.0-or-later. O texto está em [LICENSE](LICENSE), que também vai no ZIP do plugin.

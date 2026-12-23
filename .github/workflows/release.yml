@@ -9,6 +9,7 @@ on:
       - 'site-mcp.php'
       - 'uninstall.php'
       - 'readme.txt'
+      - 'LICENSE'
       - 'includes/**'
   workflow_dispatch:
 
@@ -38,7 +39,7 @@ jobs:
       - name: Montar ZIP
         run: |
           mkdir -p build/site-mcp
-          cp -R site-mcp.php uninstall.php readme.txt includes build/site-mcp/
+          cp -R site-mcp.php uninstall.php readme.txt LICENSE includes build/site-mcp/
           (cd build && zip -r -X ../site-mcp.zip site-mcp)
           unzip -Z1 site-mcp.zip
 
