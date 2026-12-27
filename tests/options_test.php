@@ -5,6 +5,15 @@
  * Uso: php tests/options_test.php. Imprime "OK" ou a primeira asserção que falhou.
  */
 
+namespace SiteMcp {
+	/** Config mínima para o registro (a real fica em bootstrap.php). */
+	final class Config {
+		public static function get(): self { return new self(); }
+		public function key( string $suffix ): string { return 'site_mcp_' . $suffix; }
+		public function ability( string $short ): string { return 'site-mcp/' . $short; }
+	}
+}
+
 namespace {
 	define( 'ABSPATH', '/' );
 
@@ -28,6 +37,12 @@ namespace {
 	function get_option( $k, $d = false ) { return array_key_exists( $k, $GLOBALS['opts'] ) ? $GLOBALS['opts'][ $k ] : $d; }
 	function update_option( $k, $v, $a = null ) { $GLOBALS['opts'][ $k ] = $v; return true; }
 	function current_user_can( $cap ) { return $GLOBALS['can']; }
+	class WP_User {
+		public $user_login = 'admin';
+		public function exists() { return true; }
+	}
+	function wp_get_current_user() { return new WP_User(); }
+	function wp_json_encode( $v ) { return json_encode( $v ); }
 	function get_registered_settings() { return $GLOBALS['settings']; }
 
 	function check( $ok, string $message ): void {
@@ -114,6 +129,18 @@ namespace {
 	$saved  = call_user_func( $update, array( 'values' => array( 'email' => 'a@b.c' ) ) );
 	check( 'A@B.C' === $saved['values']['email'] && '1' === $saved['values']['telefone'], 'partial update sanitized' );
 	check( array_key_exists( 'api_token', $GLOBALS['opts']['tema_options'] ), 'secret kept in storage' );
+
+	// Registro (1.5.1+): campos que mudaram, com o valor de antes e o de depois.
+	$log = $GLOBALS['opts']['site_mcp_registro'];
+	check( 1 === count( $log ) && 'MCP site-mcp/atualizar-configuracoes: email - → "A@B.C"' === $log[0]['summary'] && 'admin' === $log[0]['user'], 'update logged with before and after' );
+	call_user_func( $update, array( 'values' => array( 'email' => 'a@b.c', 'telefone' => '2' ) ) );
+	check( 'MCP site-mcp/atualizar-configuracoes: telefone "1" → "2"' === $GLOBALS['opts']['site_mcp_registro'][0]['summary'], 'only changed keys logged' );
+	call_user_func( $update, array( 'values' => array( 'telefone' => '2' ) ) );
+	check( 2 === count( $GLOBALS['opts']['site_mcp_registro'] ), 'no entry when nothing changed' );
+	call_user_func( $update, array( 'values' => array( 'nova' => '1' ) ) );
+	check( 2 === count( $GLOBALS['opts']['site_mcp_registro'] ), 'no entry on error' );
+	$long = Options::log_changes( array( 'texto' => str_repeat( 'a', 80 ), 'ativo' => false ), array( 'texto' => "linha\nnova", 'ativo' => true ), array( 'texto', 'ativo' ) );
+	check( 'texto "' . str_repeat( 'a', 59 ) . '…" → "linha nova"; ativo false → true' === $long, 'long values cut, booleans shown: ' . $long );
 
 	// Chaves desconhecidas, secretas e valores não escalares.
 	check( 'mcp_unknown_option' === call_user_func( $update, array( 'values' => array( 'nova' => '1' ) ) )->get_error_code(), 'unknown key rejected' );

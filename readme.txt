@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: mcp-adapter
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,6 +36,10 @@ Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com
 4. No claude.ai: Configurações › Conectores › Adicionar conector personalizado com https://<site>/wp-json/site-mcp/mcp.
 
 == Changelog ==
+
+= 1.5.1 =
+* Registro: as ferramentas que já existiam também registram cada gravação, com usuário, data, ferramenta e objeto: criar-conteudo e atualizar-conteudo (item, status e campos enviados), criar-termo, enviar-midia-por-url (só o domínio de origem) e atualizar-configuracoes (cada campo que mudou, com o valor de antes e o de depois). Uma gravação que dá erro no meio também entra, com o código do erro.
+* Registro: guarda as últimas 500 entradas (eram 100).
 
 = 1.5.0 =
 * Envio de mídia por endereço temporário: a ferramenta preparar-envio-midia devolve um endereço https de uso único, válido por 10 minutos, e o comando curl para a IA enviar um arquivo que ela gerou (capa, narração) com PUT /wp-json/site-mcp/v1/upload/<token>, sem base64 na conversa e sem endereço público. O arquivo precisa bater com o usuário, o nome, o tipo, o tamanho e o sha256 declarados; o tipo é conferido pelo conteúdo real; SVG, HTML, PHP, ZIP e extensão dupla são recusados; nada existente é substituído. Tipos, tamanho máximo (20 MB) e envios por hora (30) são configuráveis na aba Ferramentas.

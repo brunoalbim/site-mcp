@@ -195,6 +195,45 @@ final class Content {
 	}
 
 	/**
+	 * Como o item aparece no registro, ex.: page 12 (Sobre) (1.5.1+).
+	 */
+	public static function log_label( WP_Post $post ): string {
+		$title = trim( wp_strip_all_tags( (string) $post->post_title ) );
+		$title = '' !== $title ? mb_substr( $title, 0, 80 ) : __( 'sem título', 'site-mcp' );
+		return sprintf( '%1$s %2$d (%3$s)', $post->post_type, $post->ID, $title );
+	}
+
+	/**
+	 * Campos enviados numa gravação, para o registro: title, status draft → publish,
+	 * meta._preco, terms.category (1.5.1+).
+	 *
+	 * @param array  $input  Entrada da ferramenta.
+	 * @param string $before Status antes da gravação ('' ao criar).
+	 * @param string $after  Status depois da gravação.
+	 */
+	public static function log_fields( array $input, string $before = '', string $after = '' ): string {
+		$fields = array();
+		foreach ( $input as $key => $value ) {
+			$key = (string) $key;
+			if ( in_array( $key, array( 'id', 'post_type' ), true ) ) {
+				continue;
+			}
+			if ( in_array( $key, array( 'meta', 'terms' ), true ) && is_array( $value ) ) {
+				foreach ( array_keys( $value ) as $sub ) {
+					$fields[] = $key . '.' . $sub;
+				}
+				continue;
+			}
+			if ( 'status' === $key && '' !== $before && $before !== $after ) {
+				$fields[] = sprintf( 'status %1$s → %2$s', $before, $after );
+				continue;
+			}
+			$fields[] = $key;
+		}
+		return $fields ? implode( ', ', $fields ) : '-';
+	}
+
+	/**
 	 * Permissão para gravar com um status.
 	 *
 	 * @return true|WP_Error
@@ -493,11 +532,19 @@ add_action(
 					if ( is_wp_error( $post_id ) ) {
 						return $post_id;
 					}
-					$extras = Content::apply_extras( (int) $post_id, (string) $input['post_type'], $input );
+					$extras  = Content::apply_extras( (int) $post_id, (string) $input['post_type'], $input );
+					$created = get_post( $post_id );
+					/* translators: 1: item, 2: status, 3: campos enviados. */
+					$entry = sprintf( __( '%1$s criado com status %2$s; campos: %3$s', 'site-mcp' ), Content::log_label( $created ), $created->post_status, Content::log_fields( $input ) );
+					if ( is_wp_error( $extras ) ) {
+						/* translators: %s: código do erro. */
+						$entry .= sprintf( __( ' (erro depois de criar: %s)', 'site-mcp' ), $extras->get_error_code() );
+					}
+					Control::log_tool( 'criar-conteudo', $entry );
 					if ( is_wp_error( $extras ) ) {
 						return $extras;
 					}
-					return Content::full( get_post( $post_id ) );
+					return Content::full( $created );
 				},
 			)
 		);
@@ -532,6 +579,7 @@ add_action(
 					if ( is_wp_error( $post ) ) {
 						return $post;
 					}
+					$before  = $post->post_status;
 					$postarr = Content::postarr( $input );
 					if ( $postarr ) {
 						$postarr['ID'] = $post->ID;
@@ -540,11 +588,18 @@ add_action(
 							return $result;
 						}
 					}
-					$extras = Content::apply_extras( $post->ID, $post->post_type, $input );
+					$extras  = Content::apply_extras( $post->ID, $post->post_type, $input );
+					$updated = get_post( $post->ID );
+					$entry   = Content::log_label( $updated ) . ': ' . Content::log_fields( $input, $before, $updated->post_status );
+					if ( is_wp_error( $extras ) ) {
+						/* translators: %s: código do erro. */
+						$entry .= sprintf( __( ' (erro nos campos: %s)', 'site-mcp' ), $extras->get_error_code() );
+					}
+					Control::log_tool( 'atualizar-conteudo', $entry );
 					if ( is_wp_error( $extras ) ) {
 						return $extras;
 					}
-					return Content::full( get_post( $post->ID ) );
+					return Content::full( $updated );
 				},
 			)
 		);
@@ -645,6 +700,8 @@ add_action(
 						return $result;
 					}
 					$term = get_term( $result['term_id'], (string) $input['taxonomy'] );
+					/* translators: 1: taxonomia, 2: ID do termo, 3: nome. */
+					Control::log_tool( 'criar-termo', sprintf( __( '%1$s %2$d (%3$s) criado', 'site-mcp' ), (string) $input['taxonomy'], (int) $term->term_id, mb_substr( (string) $term->name, 0, 80 ) ) );
 					return array(
 						'id'   => $term->term_id,
 						'name' => $term->name,

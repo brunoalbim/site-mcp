@@ -184,6 +184,39 @@ final class Options {
 		return $clean;
 	}
 
+	/**
+	 * Campos que mudaram, com o valor de antes e o de depois da sanitização,
+	 * para o registro: telefone "1" → "2" (1.5.1+). Vazio quando nada mudou.
+	 *
+	 * @param array    $before Option antes da gravação.
+	 * @param array    $after  Option depois da gravação.
+	 * @param string[] $keys   Chaves enviadas.
+	 */
+	public static function log_changes( array $before, array $after, array $keys ): string {
+		$parts = array();
+		foreach ( $keys as $key ) {
+			$old = array_key_exists( $key, $before ) ? $before[ $key ] : null;
+			$new = array_key_exists( $key, $after ) ? $after[ $key ] : null;
+			if ( $old !== $new ) {
+				$parts[] = sprintf( '%1$s %2$s → %3$s', $key, self::log_value( $old ), self::log_value( $new ) );
+			}
+		}
+		return implode( '; ', $parts );
+	}
+
+	/** @param mixed $value */
+	private static function log_value( $value ): string {
+		if ( null === $value ) {
+			return '-';
+		}
+		if ( is_bool( $value ) ) {
+			return $value ? 'true' : 'false';
+		}
+		$text = is_scalar( $value ) ? (string) $value : (string) wp_json_encode( $value );
+		$text = preg_replace( '/\s+/u', ' ', $text );
+		return '"' . ( mb_strlen( $text ) > 60 ? mb_substr( $text, 0, 59 ) . '…' : $text ) . '"';
+	}
+
 	/** Permissão comum às duas ferramentas. */
 	public static function can_manage(): bool {
 		return current_user_can( 'manage_options' );
@@ -227,8 +260,17 @@ final class Options {
 				),
 				'permission'   => array( __CLASS__, 'can_manage' ),
 				'execute'      => static function ( $input ) {
-					$result = self::update( (array) ( $input['values'] ?? array() ) );
-					return is_wp_error( $result ) ? $result : array( 'values' => $result );
+					$changes = (array) ( $input['values'] ?? array() );
+					$before  = get_option( self::$name, array() );
+					$result  = self::update( $changes );
+					if ( is_wp_error( $result ) ) {
+						return $result;
+					}
+					$entry = self::log_changes( is_array( $before ) ? $before : array(), (array) get_option( self::$name, array() ), array_map( 'strval', array_keys( $changes ) ) );
+					if ( '' !== $entry ) {
+						Control::log_tool( 'atualizar-configuracoes', $entry );
+					}
+					return array( 'values' => $result );
 				},
 			)
 		);
