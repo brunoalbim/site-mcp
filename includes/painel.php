@@ -25,6 +25,7 @@ final class Panel {
 		add_action( 'admin_notices', array( __CLASS__, 'notice' ) );
 		add_action( 'admin_post_' . self::action( 'ativar' ), array( __CLASS__, 'handle_toggle' ) );
 		add_action( 'admin_post_' . self::action( 'ferramentas' ), array( __CLASS__, 'handle_tools' ) );
+		add_action( 'admin_post_' . self::action( 'envio_midia' ), array( __CLASS__, 'handle_upload_settings' ) );
 		add_action( 'admin_post_' . self::action( 'instrucoes' ), array( __CLASS__, 'handle_instructions' ) );
 		add_action( 'admin_post_' . self::action( 'oauth' ), array( __CLASS__, 'handle_oauth' ) );
 		add_action( 'admin_post_' . self::action( 'servidor_padrao' ), array( __CLASS__, 'handle_default_server' ) );
@@ -173,6 +174,21 @@ final class Panel {
 		}
 		Control::save( $tools, $types );
 		self::back( 'ferramentas', array( 'grupo' => $group ) );
+	}
+
+	/** Envio de mídia por endereço temporário: tipos, tamanho e limite por hora (1.5.0+). */
+	public static function handle_upload_settings(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sem permissão.', 'site-mcp' ), 403 );
+		}
+		check_admin_referer( self::action( 'envio_midia' ) );
+		$types = isset( $_POST['tipos_envio'] ) ? array_map( 'sanitize_text_field', array_keys( (array) wp_unslash( $_POST['tipos_envio'] ) ) ) : array();
+		Upload::save_settings(
+			$types,
+			isset( $_POST['max_mb'] ) ? absint( $_POST['max_mb'] ) : Upload::DEFAULT_MAX_MB,
+			isset( $_POST['por_hora'] ) ? absint( $_POST['por_hora'] ) : Upload::DEFAULT_PER_HOUR
+		);
+		self::back( 'ferramentas', array( 'grupo' => 'midia-menus' ) );
 	}
 
 	public static function handle_instructions(): void {
@@ -653,6 +669,9 @@ final class Panel {
 		if ( 'configuracoes' === $current ) {
 			self::render_options_notice();
 		}
+		if ( 'menus-exclusao' === $current ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'Estas ferramentas excluem itens e menus ou trocam um menu inteiro por uma versão anterior, e começam desligadas. Antes de cada alteração, o site guarda uma cópia do menu (as últimas 10), que restaurar-menu aplica de volta.', 'site-mcp' ) . '</p></div>';
+		}
 		if ( empty( $grouped[ $current ] ) ) {
 			return;
 		}
@@ -678,6 +697,45 @@ final class Panel {
 		}
 		echo '</tbody></table>';
 		submit_button( __( 'Salvar ferramentas', 'site-mcp' ) );
+		echo '</form>';
+
+		if ( 'midia-menus' === $current ) {
+			self::render_upload_settings();
+		}
+	}
+
+	/** Configuração de preparar-envio-midia, abaixo das ferramentas de mídia e menus (1.5.0+). */
+	private static function render_upload_settings(): void {
+		$settings = Upload::settings();
+		echo '<h2>' . esc_html__( 'Envio de mídia por endereço temporário', 'site-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'A ferramenta Preparar envio de mídia devolve um endereço https de uso único, válido por 10 minutos, para a IA enviar um arquivo que ela gerou (capa, narração). O arquivo precisa ter o nome, o tipo, o tamanho e o sha256 declarados, e entra na biblioteca com nome único, sem substituir nada. SVG, HTML, PHP e ZIP nunca são aceitos.', 'site-mcp' ) . '</p>';
+		self::form( 'envio_midia' );
+		echo '<table class="form-table" role="presentation"><tbody><tr><th scope="row">' . esc_html__( 'Tipos aceitos', 'site-mcp' ) . '</th><td><fieldset><legend class="screen-reader-text">' . esc_html__( 'Tipos aceitos', 'site-mcp' ) . '</legend>';
+		foreach ( Upload::TYPES as $mime => $extensions ) {
+			printf(
+				'<label style="display:inline-block;min-width:14em"><input type="checkbox" name="tipos_envio[%1$s]" value="1" %2$s> <code>%1$s</code> (.%3$s)</label> ',
+				esc_attr( $mime ),
+				checked( in_array( $mime, $settings['types'], true ), true, false ),
+				esc_html( implode( ', .', $extensions ) )
+			);
+		}
+		echo '<p class="description">' . esc_html__( 'Padrão: image/webp, image/png, image/jpeg e audio/mpeg. O conteúdo real de cada arquivo é conferido.', 'site-mcp' ) . '</p></fieldset></td></tr>';
+		printf(
+			'<tr><th scope="row"><label for="mcp-envio-max">%1$s</label></th><td><input type="number" id="mcp-envio-max" name="max_mb" min="1" max="%2$d" value="%3$d" class="small-text"> MB<p class="description">%4$s</p></td></tr>',
+			esc_html__( 'Tamanho máximo por arquivo', 'site-mcp' ),
+			(int) Upload::MAX_MB_LIMIT,
+			(int) $settings['max_mb'],
+			esc_html__( 'Padrão: 20 MB.', 'site-mcp' )
+		);
+		printf(
+			'<tr><th scope="row"><label for="mcp-envio-hora">%1$s</label></th><td><input type="number" id="mcp-envio-hora" name="por_hora" min="1" max="%2$d" value="%3$d" class="small-text"><p class="description">%4$s</p></td></tr>',
+			esc_html__( 'Envios por hora, por usuário', 'site-mcp' ),
+			(int) Upload::PER_HOUR_LIMIT,
+			(int) $settings['per_hour'],
+			esc_html__( 'Cada endereço preparado conta um envio. Padrão: 30.', 'site-mcp' )
+		);
+		echo '</tbody></table>';
+		submit_button( __( 'Salvar envio de mídia', 'site-mcp' ) );
 		echo '</form>';
 	}
 
@@ -861,7 +919,7 @@ final class Panel {
 		$log = Control::get_log();
 		echo '<h2>' . esc_html__( 'Registro de alterações', 'site-mcp' ) . '</h2>';
 		/* translators: %d: quantidade. */
-		echo '<p>' . esc_html( sprintf( __( 'As últimas %d mudanças de configuração desta integração.', 'site-mcp' ), Control::LOG_LIMIT ) ) . '</p>';
+		echo '<p>' . esc_html( sprintf( __( 'As últimas %d alterações: mudanças de configuração desta integração e gravações feitas pelas ferramentas do MCP (entradas que começam com MCP).', 'site-mcp' ), Control::LOG_LIMIT ) ) . '</p>';
 		if ( ! $log ) {
 			echo '<p>' . esc_html__( 'Nenhuma alteração registrada.', 'site-mcp' ) . '</p>';
 			return;

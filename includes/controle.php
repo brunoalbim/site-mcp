@@ -36,14 +36,15 @@ final class Catalog {
 	 */
 	public static function groups(): array {
 		return array(
-			'instrucoes'    => __( 'Instruções para a IA', 'site-mcp' ),
-			'conteudo'      => __( 'Conteúdo', 'site-mcp' ),
-			'configuracoes' => __( 'Configurações globais', 'site-mcp' ),
-			'midia-menus'   => __( 'Mídia e menus', 'site-mcp' ),
-			'woocommerce'   => __( 'WooCommerce', 'site-mcp' ),
-			'admin'         => __( 'Administração (somente leitura)', 'site-mcp' ),
-			'site'          => __( 'Ferramentas do site', 'site-mcp' ),
-			'outras'        => __( 'Outras abilities', 'site-mcp' ),
+			'instrucoes'     => __( 'Instruções para a IA', 'site-mcp' ),
+			'conteudo'       => __( 'Conteúdo', 'site-mcp' ),
+			'configuracoes'  => __( 'Configurações globais', 'site-mcp' ),
+			'midia-menus'    => __( 'Mídia e menus', 'site-mcp' ),
+			'menus-exclusao' => __( 'Menus: exclusão e restauração', 'site-mcp' ),
+			'woocommerce'    => __( 'WooCommerce', 'site-mcp' ),
+			'admin'          => __( 'Administração (somente leitura)', 'site-mcp' ),
+			'site'           => __( 'Ferramentas do site', 'site-mcp' ),
+			'outras'         => __( 'Outras abilities', 'site-mcp' ),
 		);
 	}
 
@@ -282,7 +283,8 @@ final class Catalog {
  */
 final class Control {
 
-	const LOG_LIMIT = 20;
+	/** Entradas guardadas no registro (configurações e gravações feitas pelo MCP). */
+	const LOG_LIMIT = 100;
 
 	/** @var array|null */
 	private static $cache = null;
@@ -373,6 +375,17 @@ final class Control {
 			)
 		);
 		update_option( Config::get()->key( 'registro' ), array_slice( $log, 0, self::LOG_LIMIT ), false );
+	}
+
+	/**
+	 * Registra uma gravação feita por uma ferramenta: o usuário e a data entram
+	 * sozinhos; aqui vão a ferramenta e o objeto afetado (1.5.0+).
+	 *
+	 * @param string $short  Nome curto da ferramenta, ex.: criar-menu.
+	 * @param string $object O que mudou, ex.: menu 12 (Principal).
+	 */
+	public static function log_tool( string $short, string $object ): void {
+		self::log( 'MCP ' . Config::get()->ability( $short ) . ': ' . $object );
 	}
 
 	public static function get_log(): array {

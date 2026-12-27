@@ -22,12 +22,14 @@ Trocar de tema mantém o servidor, as conexões OAuth e as ferramentas genérica
 | Grupo | Ferramentas (nome curto) | Capability |
 |---|---|---|
 | Conteúdo | `listar-tipos-de-conteudo`, `listar-conteudo`, `ler-conteudo`, `criar-conteudo`, `atualizar-conteudo`, `listar-termos`, `criar-termo` | a do tipo de conteúdo e `edit_post` por ID |
-| Mídia e menus | `listar-midia`, `enviar-midia-por-url`, `listar-menus`, `salvar-item-menu` | `upload_files`, `edit_theme_options` |
+| Mídia | `listar-midia`, `enviar-midia-por-url` e `preparar-envio-midia` (1.5.0+, começa desligada) | `upload_files` |
+| Menus | `listar-menus`, `ler-menu` (1.5.0+), `listar-versoes-menu` (1.5.0+), `salvar-item-menu` e, começando desligadas (1.5.0+), `criar-menu`, `renomear-menu`, `atribuir-localizacao-menu`, `reordenar-menu` | `edit_theme_options` |
+| Menus: exclusão e restauração (1.5.0+, começam desligadas) | `excluir-item-menu`, `excluir-menu`, `restaurar-menu` | `edit_theme_options` |
 | WooCommerce | abilities nativas `woocommerce/*` | as do WooCommerce |
 | Administração (só leitura) | `listar-usuarios`, `listar-plugins`, `info-tema`, `info-site` e as abilities de leitura `core/*` | `list_users`, `activate_plugins`, `switch_themes`, `manage_options` |
 | Instruções para a IA (1.3.0+) | `ler-instrucoes`, `ler-guia` e `salvar-guia` (começa desligada) | `edit_posts`; `manage_options` para salvar |
 
-As abilities ficam registradas como `site-mcp/<nome-curto>`. Cada ferramenta pode ser ligada ou desligada em **Configurações › Integração com IA (MCP)**. Não existe ferramenta de exclusão, nem escrita em usuários, plugins ou tema.
+As abilities ficam registradas como `site-mcp/<nome-curto>`. Cada ferramenta pode ser ligada ou desligada em **Configurações › Integração com IA (MCP)**. Não existe ferramenta que exclua conteúdo, termos ou mídia, nem escrita em usuários, plugins ou tema. As únicas exclusões (1.5.0+) são de itens e menus de navegação, com uma versão guardada antes de cada alteração. O tema não precisa fazer nada para as ferramentas de menu: elas usam as localizações de `register_nav_menus()` e, com o WP Site Lang, as cópias por idioma.
 
 ## 2. CPTs e taxonomias: nada a fazer no tema
 
@@ -342,6 +344,12 @@ A skill de desenvolvimento propõe o texto das instruções gerais no resumo da 
 | `\SiteMcp\Options` | `register()`, `is_registered()` | 1.1.0 |
 | `\SiteMcp\Util` | `schema()`, `error()`, `int()`, `str()` | 1.0.0 |
 | `\SiteMcp\Guides` | `directory()` | 1.3.0 |
+
+### Endpoint REST
+
+| Rota | Desde | O que faz |
+|---|---|---|
+| `PUT /wp-json/site-mcp/v1/upload/<token>` | 1.5.0 | Recebe o arquivo do endereço criado por `preparar-envio-midia`. Uso único, 10 minutos, sem cookie nem login. |
 
 As demais classes e métodos são internos e podem mudar sem aviso.
 

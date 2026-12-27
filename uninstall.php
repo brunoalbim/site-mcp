@@ -3,8 +3,9 @@
  * Remove os dados do Site MCP ao excluir o plugin.
  *
  * Apaga estado, ferramentas, registro, configurações do OAuth, clientes,
- * conexões autorizadas, caches, instruções para a IA e os guias escritos no
- * painel (CPT site_mcp_guia, com as revisões). Não toca em conteúdo, mídia ou opções do
+ * conexões autorizadas, caches, instruções para a IA, os guias escritos no
+ * painel (CPT site_mcp_guia, com as revisões), os envios de mídia pendentes
+ * e as versões guardadas dos menus (todos em options site_mcp_*). Não toca em conteúdo, mídia ou opções do
  * tema: as ferramentas só os editavam.
  *
  * @package SiteMcp

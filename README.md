@@ -38,14 +38,18 @@ Quem conecta precisa editar conteúdo: Editor para conteúdo, Gerente de loja co
 |---|---|---|
 | Conteúdo | `listar-tipos-de-conteudo`, `listar-conteudo`, `ler-conteudo`, `criar-conteudo`, `atualizar-conteudo`, `listar-termos`, `criar-termo` | do próprio tipo e `edit_post` por ID |
 | Configurações globais (ativadas pelo tema) | `ler-configuracoes`, `atualizar-configuracoes` | `manage_options` |
-| Mídia e menus | `listar-midia`, `enviar-midia-por-url`, `listar-menus`, `salvar-item-menu` | `upload_files`, `edit_theme_options` |
+| Mídia | `listar-midia`, `enviar-midia-por-url` e `preparar-envio-midia` (1.5.0+, começa desligada) | `upload_files` |
+| Menus | leitura: `listar-menus`, `ler-menu`, `listar-versoes-menu`; gravação: `salvar-item-menu` e, desligadas no começo (1.5.0+), `criar-menu`, `renomear-menu`, `atribuir-localizacao-menu`, `reordenar-menu` | `edit_theme_options` |
+| Menus: exclusão e restauração (1.5.0+, grupo próprio, começam desligadas) | `excluir-item-menu`, `excluir-menu`, `restaurar-menu` | `edit_theme_options` |
 | WooCommerce | abilities nativas `woocommerce/*` (produtos e pedidos) | as do WooCommerce |
 | Administração (somente leitura) | `listar-usuarios`, `listar-plugins`, `info-tema`, `info-site` e as abilities de leitura `core/*` | `list_users`, `activate_plugins`, `switch_themes`, `manage_options` |
 | Instruções para a IA | `ler-instrucoes`, `ler-guia` e `salvar-guia` (começa desligada) | `edit_posts`; `manage_options` para salvar |
 
 - **Qualquer tipo de conteúdo.** Posts, páginas e todo CPT público ou com tela no painel entram sem código extra, e cada tipo pode ser ligado ou desligado no painel. A exposição no MCP não depende de `show_in_rest`.
 - **Campos personalizados.** São os campos registrados com `register_post_meta( …, array( 'show_in_rest' => true ) )`, mais os liberados pelo filtro `site_mcp_meta_keys`.
-- **Nada é excluído.** Não existe ferramenta de exclusão. Conteúdo novo é criado como rascunho por padrão, e publicar exige a capability de publicar.
+- **Conteúdo nunca é excluído.** Não existe ferramenta que exclua posts, páginas, termos ou mídia. Conteúdo novo é criado como rascunho por padrão, e publicar exige a capability de publicar.
+- **Menus com versão.** As únicas exclusões são de itens e menus de navegação, num grupo próprio que começa desligado. Antes de toda alteração num menu, o plugin guarda uma cópia da estrutura (as últimas 10 por menu) e devolve o id dela; `restaurar-menu` aplica a cópia, inclusive de um menu já excluído. Com o WP Site Lang, as localizações por idioma (`primary___en`) aparecem e podem ser atribuídas com `idioma`.
+- **Ferramentas que gravam, novas na 1.5.0, começam desligadas.** As de leitura começam ligadas.
 - **Usuários, plugins e tema só em leitura.** Não existe ferramenta de escrita nessas áreas. Senhas e tokens nunca são devolvidos, e o e-mail dos usuários só aparece para quem tem `edit_users`.
 - **WooCommerce.** As ferramentas que excluem dados começam desligadas.
 - **Configurações globais só com o tema.** As duas ferramentas existem apenas quando o tema chama `\SiteMcp\Options::register()` com a option da tela de configurações dele. Sem isso, o painel mostra um aviso.
@@ -79,7 +83,23 @@ Uma aba por assunto, com os componentes nativos do WordPress:
   - como conectar cada assistente;
   - conexões autorizadas, com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil;
   - login OAuth: ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
-- **Registro** das alterações.
+- **Registro** das alterações: mudanças de configuração e cada gravação feita pelas ferramentas novas (usuário, data, ferramenta e objeto), nas últimas 100 entradas.
+
+Na aba Ferramentas, o grupo **Mídia e menus** também tem a configuração do envio por endereço temporário: tipos aceitos (lista fechada; padrão WebP, PNG, JPEG e MP3), tamanho máximo (padrão 20 MB) e envios por hora por usuário (padrão 30).
+
+## Envio de mídia por endereço temporário (1.5.0+)
+
+Para arquivos que a IA gera e que não têm endereço público, como capa e narração de um post, sem passar o arquivo em base64 pela conversa:
+
+1. `preparar-envio-midia` (login do MCP e `upload_files`) recebe `file_name`, `mime`, `size_bytes` e, opcionais, `sha256`, `title`, `alt`, `caption` e `post_id`. Devolve `upload_url`, `expires_at` e o comando pronto:
+
+   ```bash
+   curl -X PUT --data-binary @capa.webp -H "Content-Type: image/webp" "https://<site>/wp-json/site-mcp/v1/upload/<token>"
+   ```
+
+2. `PUT /wp-json/site-mcp/v1/upload/<token>` recebe o arquivo cru e responde `201` com `{id, source_url, mime, size}`.
+
+Proteções: token de 32 bytes aleatórios guardado só como hash, válido por 10 minutos e apagado no primeiro PUT (com sucesso ou erro); preso ao usuário e ao nome, tipo, tamanho e sha256 declarados; tipo conferido pelo conteúdo real (assinatura, `finfo` e `wp_check_filetype_and_ext`); SVG, HTML, PHP, ZIP e extensão dupla recusados; teto de tamanho e limite por hora; nome único do WordPress, sem substituir mídia; só HTTPS (ou ambiente `local`). O endpoint não usa cookie nem login: a autorização é o token. Com o servidor desligado ou a ferramenta desligada no painel, endereços pendentes param de valer.
 
 ## Convivência com o plugin AI oficial e o MCP Adapter
 
