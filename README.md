@@ -83,7 +83,7 @@ Uma aba por assunto, com os componentes nativos do WordPress:
   - como conectar cada assistente;
   - conexões autorizadas, com revogação por conexão ou de todas de uma vez. Cada usuário também revoga as próprias conexões no perfil;
   - login OAuth: ligar ou desligar, e a lista de domínios de retorno permitidos. O padrão é `claude.ai`, `claude.com`, `chatgpt.com` e `chat.openai.com`; `localhost` é sempre aceito.
-- **Registro** das alterações: mudanças de configuração e cada gravação feita pelas ferramentas novas (usuário, data, ferramenta e objeto), nas últimas 100 entradas.
+- **Registro** das alterações: mudanças de configuração e cada gravação feita pelas ferramentas do plugin (usuário, data, ferramenta e objeto; nas Configurações globais, o valor de antes e o de depois), nas últimas 500 entradas. Endereços de mídia entram só com o domínio, e campos secretos nunca aparecem.
 
 Na aba Ferramentas, o grupo **Mídia e menus** também tem a configuração do envio por endereço temporário: tipos aceitos (lista fechada; padrão WebP, PNG, JPEG e MP3), tamanho máximo (padrão 20 MB) e envios por hora por usuário (padrão 30).
 

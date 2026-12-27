@@ -19,7 +19,8 @@ Plugin WordPress com servidor MCP e OAuth 2.1. Leia o `README.md` para a visão 
   - recursos e prompts (`includes/contexto.php`) só leem, seguem os interruptores das ferramentas que usam e nunca levam texto de posts;
   - abilities de terceiros novas (`core/*` incluídas) entram no painel desligadas; `core-experimental/*` nunca entra sozinha;
   - nenhuma ferramenta que exclua conteúdo, termos ou mídia, nem de escrita em usuários, plugins ou tema. A exceção são os menus de navegação (1.5.0+): `excluir-item-menu`, `excluir-menu` e `restaurar-menu` ficam num grupo próprio, começam desligadas e guardam uma versão do menu antes de gravar;
-  - ferramenta nova que grava começa desligada (`default => false`) e registra cada gravação com `Control::log_tool()`;
+  - ferramenta nova que grava começa desligada (`default => false`);
+  - toda ferramenta do plugin que grava registra cada gravação com `Control::log_tool()` (usuário e data entram sozinhos; a mensagem diz a ferramenta e o objeto), sem segredo nem endereço completo de arquivo;
   - envio de arquivo só por `preparar-envio-midia`: token de uso único guardado como hash, tipos da lista fechada `Upload::TYPES` e conteúdo conferido;
   - tokens só como hash;
   - nenhuma credencial no repositório.

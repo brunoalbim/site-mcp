@@ -283,8 +283,8 @@ final class Catalog {
  */
 final class Control {
 
-	/** Entradas guardadas no registro (configurações e gravações feitas pelo MCP). */
-	const LOG_LIMIT = 100;
+	/** Entradas guardadas no registro (configurações e gravações das ferramentas do MCP; 100 até a 1.5.0). */
+	const LOG_LIMIT = 500;
 
 	/** @var array|null */
 	private static $cache = null;

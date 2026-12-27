@@ -153,6 +153,15 @@ add_action(
 							)
 						);
 					}
+					// Só o domínio de origem: o endereço completo pode levar token de acesso.
+					$stored = wp_basename( (string) get_attached_file( (int) $id ) );
+					/* translators: 1: ID da mídia, 2: arquivo, 3: domínio de origem. */
+					$entry = sprintf( __( 'mídia %1$d (%2$s) baixada de %3$s', 'site-mcp' ), (int) $id, '' !== $stored ? $stored : $file['name'], (string) wp_parse_url( $url, PHP_URL_HOST ) );
+					if ( $post_id ) {
+						/* translators: %d: ID do conteúdo. */
+						$entry .= sprintf( __( ', anexada ao conteúdo %d', 'site-mcp' ), $post_id );
+					}
+					Control::log_tool( 'enviar-midia-por-url', $entry );
 					return MediaMenus::attachment( (int) $id );
 				},
 			)
