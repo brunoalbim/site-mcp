@@ -1,9 +1,11 @@
 <?php
 /**
- * Tools de mídia e menus.
+ * Tools de mídia: listar e enviar por URL pública.
  *
- * Menus: só lê e altera itens dos menus existentes. Não cria localizações,
- * que vêm do inventário do tema (register_nav_menus()).
+ * Arquivos sem endereço público (gerados pela IA) entram por
+ * preparar-envio-midia (abilities-envio-midia.php, 1.5.0+). As ferramentas de
+ * menu ficam em abilities-menus.php; MediaMenus::menu_item() continua aqui
+ * porque listar-menus e salvar-item-menu mantêm o formato de antes.
  *
  * @package SiteMcp
  */
@@ -15,7 +17,7 @@ use WP_Query;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Formatação de mídia e menus.
+ * Formatação de mídia e de itens de menu (formato de listar-menus).
  */
 final class MediaMenus {
 
@@ -97,7 +99,7 @@ add_action(
 			'enviar-midia-por-url',
 			array(
 				'label'        => __( 'Enviar mídia por URL', 'site-mcp' ),
-				'description'  => __( 'Baixa um arquivo de uma URL pública https e o adiciona à biblioteca de mídia, com título e texto alternativo.', 'site-mcp' ),
+				'description'  => __( 'Baixa um arquivo de uma URL pública https e o adiciona à biblioteca de mídia, com título e texto alternativo. Para arquivos gerados pela IA, sem endereço público, use preparar-envio-midia.', 'site-mcp' ),
 				'group'        => 'midia-menus',
 				'input_schema' => Util::schema(
 					array(
@@ -152,126 +154,6 @@ add_action(
 						);
 					}
 					return MediaMenus::attachment( (int) $id );
-				},
-			)
-		);
-
-		Catalog::define(
-			'listar-menus',
-			array(
-				'label'        => __( 'Listar menus', 'site-mcp' ),
-				'description'  => __( 'Lista as localizações de menu do tema, o menu atribuído a cada uma e os itens de cada menu.', 'site-mcp' ),
-				'group'        => 'midia-menus',
-				'readonly'     => true,
-				'idempotent'   => true,
-				'input_schema' => Util::schema( array() ),
-				'permission'   => static function () {
-					return current_user_can( 'edit_theme_options' );
-				},
-				'execute'      => static function () {
-					$assigned  = get_nav_menu_locations();
-					$locations = array();
-					foreach ( get_registered_nav_menus() as $location => $label ) {
-						$locations[] = array(
-							'location' => $location,
-							'label'    => $label,
-							'menu_id'  => isset( $assigned[ $location ] ) ? (int) $assigned[ $location ] : 0,
-						);
-					}
-					$menus = array();
-					foreach ( wp_get_nav_menus() as $menu ) {
-						$items   = wp_get_nav_menu_items( $menu->term_id );
-						$menus[] = array(
-							'id'    => (int) $menu->term_id,
-							'name'  => $menu->name,
-							'items' => is_array( $items ) ? array_map( array( MediaMenus::class, 'menu_item' ), $items ) : array(),
-						);
-					}
-					return array(
-						'locations' => $locations,
-						'menus'     => $menus,
-					);
-				},
-			)
-		);
-
-		Catalog::define(
-			'salvar-item-menu',
-			array(
-				'label'        => __( 'Salvar item de menu', 'site-mcp' ),
-				'description'  => __( 'Adiciona um item a um menu existente ou altera um item (sem item_id, cria). Aponte para conteúdo (object e object_id) ou para uma URL personalizada.', 'site-mcp' ),
-				'group'        => 'midia-menus',
-				'input_schema' => Util::schema(
-					array(
-						'menu_id'   => array( 'type' => 'integer' ),
-						'item_id'   => array( 'type' => 'integer', 'description' => 'Item a alterar; omita para criar.' ),
-						'title'     => array( 'type' => 'string' ),
-						'object'    => array( 'type' => 'string', 'description' => 'Tipo de conteúdo ou taxonomia, ex.: page, post, category.' ),
-						'object_id' => array( 'type' => 'integer' ),
-						'url'       => array( 'type' => 'string', 'description' => 'URL para item personalizado.' ),
-						'parent'    => array( 'type' => 'integer', 'description' => 'ID do item pai.' ),
-						'position'  => array( 'type' => 'integer' ),
-						'target'    => array( 'type' => 'string', 'enum' => array( '', '_blank' ) ),
-					),
-					array( 'menu_id' )
-				),
-				'permission'   => static function () {
-					return current_user_can( 'edit_theme_options' );
-				},
-				'execute'      => static function ( $input ) {
-					$input   = (array) $input;
-					$menu_id = (int) $input['menu_id'];
-					if ( ! is_nav_menu( $menu_id ) ) {
-						return Util::error( 'mcp_menu_not_found', __( 'Menu não encontrado.', 'site-mcp' ), 404 );
-					}
-					$item_id = isset( $input['item_id'] ) ? (int) $input['item_id'] : 0;
-					$args    = array( 'menu-item-status' => 'publish' );
-					if ( $item_id ) {
-						$current = wp_setup_nav_menu_item( get_post( $item_id ) );
-						if ( ! $current || ! isset( $current->db_id ) ) {
-							return Util::error( 'mcp_menu_item_not_found', __( 'Item de menu não encontrado.', 'site-mcp' ), 404 );
-						}
-						$args = array_merge(
-							$args,
-							array(
-								'menu-item-title'     => $current->title,
-								'menu-item-url'       => $current->url,
-								'menu-item-type'      => $current->type,
-								'menu-item-object'    => $current->object,
-								'menu-item-object-id' => $current->object_id,
-								'menu-item-parent-id' => $current->menu_item_parent,
-								'menu-item-position'  => $current->menu_order,
-								'menu-item-target'    => $current->target,
-							)
-						);
-					}
-					if ( isset( $input['object'], $input['object_id'] ) ) {
-						$object                       = (string) $input['object'];
-						$args['menu-item-object']     = $object;
-						$args['menu-item-object-id']  = (int) $input['object_id'];
-						$args['menu-item-type']       = taxonomy_exists( $object ) ? 'taxonomy' : 'post_type';
-					} elseif ( isset( $input['url'] ) ) {
-						$args['menu-item-type'] = 'custom';
-						$args['menu-item-url']  = esc_url_raw( (string) $input['url'] );
-					} elseif ( ! $item_id ) {
-						return Util::error( 'mcp_menu_item_target', __( 'Informe object e object_id ou url.', 'site-mcp' ) );
-					}
-					$map = array(
-						'title'    => 'menu-item-title',
-						'parent'   => 'menu-item-parent-id',
-						'position' => 'menu-item-position',
-						'target'   => 'menu-item-target',
-					);
-					foreach ( $map as $key => $field ) {
-						if ( isset( $input[ $key ] ) ) {
-							$args[ $field ] = $input[ $key ];
-						}
-					}
-					$result = wp_update_nav_menu_item( $menu_id, $item_id, wp_slash( $args ) );
-					if ( is_wp_error( $result ) ) {
-						return $result;
-					}
-					return MediaMenus::menu_item( wp_setup_nav_menu_item( get_post( $result ) ) );
 				},
 			)
 		);

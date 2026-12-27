@@ -5,7 +5,7 @@ Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: mcp-adapter
-Stable tag: 1.4.1
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,7 +16,8 @@ Servidor MCP com login OAuth 2.1 para conectar o site a assistentes de IA (claud
 Conecta o site a assistentes de IA pelo Model Context Protocol. Quem conecta entra com a própria conta do WordPress e aprova o acesso; o assistente usa as permissões desse usuário.
 
 * Ferramentas de conteúdo para posts, páginas e qualquer CPT, sem exclusão.
-* Mídia, menus e WooCommerce.
+* Mídia, inclusive arquivos gerados pela IA por um endereço temporário de uso único, e WooCommerce.
+* Menus: ler em árvore, criar, renomear, ligar a localizações (também por idioma, com o WP Site Lang), reordenar e, com versões para desfazer, excluir itens e menus.
 * Configurações globais e ferramentas próprias do site, ativadas pelo tema (docs/integracao-tema.md).
 * Usuários, plugins e tema somente em leitura.
 * Instruções e guias para a IA: do que o site trata, o que pode e o que não pode, o que é cada tipo de conteúdo e guias no formato de skill (sistema, tema e painel).
@@ -35,6 +36,17 @@ Requer o plugin oficial MCP Adapter. Documentação completa: https://github.com
 4. No claude.ai: Configurações › Conectores › Adicionar conector personalizado com https://<site>/wp-json/site-mcp/mcp.
 
 == Changelog ==
+
+= 1.5.0 =
+* Envio de mídia por endereço temporário: a ferramenta preparar-envio-midia devolve um endereço https de uso único, válido por 10 minutos, e o comando curl para a IA enviar um arquivo que ela gerou (capa, narração) com PUT /wp-json/site-mcp/v1/upload/<token>, sem base64 na conversa e sem endereço público. O arquivo precisa bater com o usuário, o nome, o tipo, o tamanho e o sha256 declarados; o tipo é conferido pelo conteúdo real; SVG, HTML, PHP, ZIP e extensão dupla são recusados; nada existente é substituído. Tipos, tamanho máximo (20 MB) e envios por hora (30) são configuráveis na aba Ferramentas.
+* Menus: novas ferramentas ler-menu e listar-versoes-menu (leitura) e criar-menu, renomear-menu, atribuir-localizacao-menu e reordenar-menu (começam desligadas).
+* Menus: excluir-item-menu (pede a escolha entre subir ou excluir os subitens), excluir-menu (recusa menu ligado a localização sem force) e restaurar-menu, num grupo próprio do painel e desligadas no começo.
+* Menus: antes de toda alteração feita pelo MCP, uma cópia da estrutura do menu (as últimas 10) e o id dela na resposta. Um menu excluído pode ser recriado a partir da cópia.
+* salvar-item-menu aceita classes, descricao, attr_title e xfn, mantém esses campos ao alterar outro, recusa item de outro menu, pai inexistente e ciclo, e confere se o conteúdo apontado existe. As chamadas atuais continuam valendo.
+* listar-menus mostra o idioma de cada localização quando o WP Site Lang está ativo; atribuir-localizacao-menu e ler-menu aceitam idioma.
+* Cache dos menus limpo a cada gravação (inclusive para plugins de cache, pela ação wp_update_nav_menu).
+* Registro: guarda as últimas 100 entradas e passa a incluir cada gravação das ferramentas novas, com usuário, data, ferramenta e objeto.
+* Guias midia-e-menus e fluxo-de-conteudo atualizados com as ferramentas novas.
 
 = 1.4.1 =
 * Arquivo LICENSE com o texto da GPL v2, a licença do plugin, no repositório e no ZIP. Nada muda no funcionamento.
